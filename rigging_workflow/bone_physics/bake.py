@@ -11,7 +11,7 @@ import bpy
 import numpy as np
 
 from . import colliders as col_mod
-from . import rig_bridge, runtime, schema, soft_tissue, solver, topology
+from . import preview_guard, rig_bridge, runtime, schema, soft_tissue, solver, topology
 
 MANAGED_TRACK_PREFIX = "BP物理烘焙-"
 
@@ -68,6 +68,7 @@ def bake_to_nla(
     - Cold-reopening with the addon disabled replays frame-exact baked motion natively.
     """
     rig_bridge.validate_local_rig(rig)
+    preview_guard.release(force_all=True)
     if scene is None:
         scene = bpy.context.scene
 
@@ -228,8 +229,12 @@ def bake_to_nla(
                 "base_poses": base_poses,
             }
 
-        # Pass 2: Pure NumPy Exact Offline Solve (blazing fast!)
-        backend = solver.get_backend(gcfg.get("backend", "NUMPY_XPBD"))
+        # Pass 2: Compiled Native-C / Optimized NumPy Exact Offline Solve
+        backend = solver.get_backend(gcfg.get("backend", "AUTO"))
+        col_banks = {
+            grp["name"]: col_mod.compile_collider_bank(state.get("colliders", []), grp["name"])
+            for grp in selected_groups
+        }
         chain_states = {gname: solver.ChainSolverState() for gname in topos}
         soft_states = {grp["name"]: soft_tissue.SoftTissueGroupState() for grp in selected_groups if grp["kind"] == "SOFT_TISSUE"}
 
@@ -255,8 +260,8 @@ def bake_to_nla(
             for grp in selected_groups:
                 gname = grp["name"]
                 active, eff_mix = cap["group_mix"][gname]
-                wc = col_mod.build_world_colliders(
-                    state.get("colliders", []), cap["bmats"], cap["rig_mw"], gname, mesh_fallbacks=cap["mesh_fb"]
+                wc = col_mod.build_world_colliders_from_bank(
+                    col_banks[gname], cap["bmats"], cap["rig_mw"], gname, mesh_fallbacks=cap["mesh_fb"]
                 )
                 if grp["kind"] == "SOFT_TISSUE":
                     res = soft_tissue.step_soft_tissue_group(
@@ -476,6 +481,7 @@ def create_export_copy(
     Original rig, Base Action, and NLA tracks remain 100% untouched.
     """
     rig_bridge.validate_local_rig(rig)
+    preview_guard.release(force_all=True)
     if scene is None:
         scene = bpy.context.scene
 

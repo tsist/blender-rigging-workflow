@@ -155,7 +155,7 @@ def _draw_callback() -> None:
         selected_cid = getattr(ui_opts, "active_collider_id", "") if ui_opts else ""
 
         for rig in rigs:
-            state = schema.read_state(rig)
+            state = schema.read_state_cached(rig)
             gcfg = state["global"]
             if not gcfg.get("overlay_enabled", False):
                 continue

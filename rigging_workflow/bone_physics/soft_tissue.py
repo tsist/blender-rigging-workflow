@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from . import colliders as col_mod
+from . import native_bridge
 
 
 def _euler_xz_to_quat(rx: float, rz: float) -> np.ndarray:
@@ -197,6 +198,15 @@ def step_soft_tissue_group(
     col_push = float(params.get("collider_push", 0.85))
     use_col = bool(params.get("collision_enabled", True)) and not world_colliders.is_empty
 
+    use_native = (
+        global_cfg.get("backend", "AUTO") != "NUMPY_ONLY"
+        and not world_colliders.meshes
+        and native_bridge.is_native_available()
+    )
+    native_lib = native_bridge.load_native_lib() if use_native else None
+    g_unit_t = (float(g_unit_w[0]), float(g_unit_w[1]), float(g_unit_w[2]))
+    m_mix = max(0.0, min(1.0, float(effective_mix)))
+
     for item in bindings:
         deform_name = item["deform"]
         helper_name = item["helper"]
@@ -209,16 +219,13 @@ def step_soft_tissue_group(
             unit = SoftTissueUnitState()
             group_state.units[helper_name] = unit
 
-        # Bone linear basis & scale
-        rot_raw = mat[:3, :3]
-        col_scales = np.linalg.norm(rot_raw, axis=0)
-        rot_ortho = rot_raw / np.maximum(col_scales[None, :], 1e-8)
         blen = max(float(deform_lengths.get(deform_name, 0.08)), 0.02)
-        # Anchor COM at 60% along deform bone (+Y)
-        anchor_pos = mat[:3, 3] + rot_ortho[:, 1] * (0.60 * blen * float(col_scales[1]))
 
         if not unit.initialized:
-            # Automatically align semantic Up-Down (Z) vs Left-Right (X) even for 90°-rolled bones (e.g. glutes!)
+            rot_raw = mat[:3, :3]
+            col_scales = np.linalg.norm(rot_raw, axis=0)
+            rot_ortho = rot_raw / np.maximum(col_scales[None, :], 1e-8)
+            anchor_pos = mat[:3, 3] + rot_ortho[:, 1] * (0.60 * blen * float(col_scales[1]))
             unit.swap_xz = bool(abs(float(rot_ortho[2, 0])) > abs(float(rot_ortho[2, 2])))
             if use_col:
                 unit.ignored_spheres, unit.ignored_capsules = _detect_rest_overlapping_colliders(
@@ -226,15 +233,15 @@ def step_soft_tissue_group(
                 )
             else:
                 unit.ignored_spheres, unit.ignored_capsules = (), ()
-            unit.prev_anchor_pos = anchor_pos.copy()
+            unit.prev_anchor_pos = np.array(anchor_pos, dtype=np.float64, copy=True)
             unit.prev_anchor_vel = np.zeros(3, dtype=np.float64)
-            unit.prev_anchor_rot = rot_ortho.copy()
-            unit.disp[:] = 0.0
-            unit.vel[:] = 0.0
-            unit.ang[:] = 0.0
-            unit.ang_vel[:] = 0.0
+            unit.prev_anchor_rot = np.array(rot_ortho, dtype=np.float64, copy=True)
+            unit.disp = np.zeros(3, dtype=np.float64)
+            unit.vel = np.zeros(3, dtype=np.float64)
+            unit.ang = np.zeros(2, dtype=np.float64)
+            unit.ang_vel = np.zeros(2, dtype=np.float64)
             unit.prev_quat = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
-            unit.world_center = anchor_pos.copy()
+            unit.world_center = np.array(anchor_pos, dtype=np.float64, copy=True)
             unit.initialized = True
             results[helper_name] = (
                 np.zeros(3, dtype=np.float64),
@@ -242,6 +249,72 @@ def step_soft_tissue_group(
                 np.ones(3, dtype=np.float64),
             )
             continue
+
+        if native_lib is not None:
+            import ctypes
+            eff_wc = (
+                _filter_world_colliders_for_unit(world_colliders, unit.ignored_spheres, unit.ignored_capsules)
+                if (use_col and col_push > 1e-4)
+                else col_mod.WorldColliders()
+            )
+            col_s, _crefs = native_bridge.pack_colliders_struct(eff_wc)
+            cfg_u = native_bridge._BPSoftUnitConfig(
+                substeps=substeps,
+                swap_xz=1 if unit.swap_xz else 0,
+                vol_preserve=1 if vol_preserve else 0,
+                use_col=1 if (use_col and col_push > 1e-4 and not eff_wc.is_empty) else 0,
+                dt=dt,
+                effective_mix=m_mix,
+                omega_lat=omega_lat,
+                omega_out=omega_out,
+                omega_vert=omega_vert,
+                zeta=zeta,
+                g_unit_w=g_unit_t,
+                grav_sag=grav_sag,
+                rot_inertia=rot_inertia,
+                lim_lat=lim_lat,
+                lim_out=lim_out,
+                lim_vert=lim_vert,
+                max_ang_vert_rad=max_ang_vert_rad,
+                max_ang_lat_rad=max_ang_lat_rad,
+                squash_strength=squash_strength,
+                max_stretch=max_stretch,
+                max_squish=max_squish,
+                immobile=immobile,
+                max_accel=max_accel,
+                radius=radius,
+                col_push=col_push,
+                bone_length=blen,
+            )
+            mat_c = np.ascontiguousarray(mat, dtype=np.float64)
+            out_loc = np.empty(3, dtype=np.float64)
+            out_q = np.empty(4, dtype=np.float64)
+            out_scl = np.empty(3, dtype=np.float64)
+            native_lib.bp_step_soft_tissue_unit(
+                ctypes.byref(cfg_u),
+                native_bridge._dptr(mat_c),
+                ctypes.byref(col_s),
+                native_bridge._dptr(unit.prev_anchor_pos),
+                native_bridge._dptr(unit.prev_anchor_vel),
+                native_bridge._dptr(unit.prev_anchor_rot),
+                native_bridge._dptr(unit.disp),
+                native_bridge._dptr(unit.vel),
+                native_bridge._dptr(unit.ang),
+                native_bridge._dptr(unit.ang_vel),
+                native_bridge._dptr(unit.prev_quat),
+                native_bridge._dptr(unit.world_center),
+                native_bridge._dptr(out_loc),
+                native_bridge._dptr(out_q),
+                native_bridge._dptr(out_scl),
+            )
+            results[helper_name] = (out_loc, out_q, out_scl)
+            continue
+
+        # Pure-Python/NumPy fallback
+        rot_raw = mat[:3, :3]
+        col_scales = np.linalg.norm(rot_raw, axis=0)
+        rot_ortho = rot_raw / np.maximum(col_scales[None, :], 1e-8)
+        anchor_pos = mat[:3, 3] + rot_ortho[:, 1] * (0.60 * blen * float(col_scales[1]))
 
         # Map semantic (lateral, outward, vertical) frequencies & limits into this bone's actual local XYZ axes
         if unit.swap_xz:

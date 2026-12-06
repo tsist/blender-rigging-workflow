@@ -485,6 +485,22 @@ def draw_rig_ui(layout, context, rig, *, advanced: bool = False) -> None:
         rq.operator(RIGUI_OT_PoseQuickAction.bl_idname, text="K帧", icon="KEY_HLT").action = "KEY"
         rq.operator(RIGUI_OT_PoseQuickAction.bl_idname, text="删帧", icon="KEY_DEHLT").action = "DELETE_KEY"
 
+    # Quick bone-physics & Preview Guard strip (surfaced right at top of R·绑定 → 控制 when physics is configured)
+    from ..bone_physics import bone_physics_ui as bp_ui, preview_guard as bp_pg, schema as bp_schema
+    if bp_schema.has_state(rig):
+        bp_props = getattr(context.scene, bp_ui.OPTIONS, None)
+        if bp_props is not None:
+            r_bp = hdr.row(align=True)
+            r_bp.prop(bp_props, "global_enabled", text="物理", toggle=True, icon="PHYSICS")
+            r_bp.prop(bp_props, "preview_guard_enabled", text="预览护航", toggle=True, icon="MOD_TIME")
+            r_bp.prop(bp_props, "pause_drag_recoil", text="暂停拖骨", toggle=True, icon="HAND")
+            if bp_props.preview_guard_enabled:
+                r_pg = hdr.row(align=True)
+                r_pg.prop(bp_props, "preview_guard_subsurf_mode", text="")
+                r_pg.prop(bp_props, "preview_guard_pause_art_normal", toggle=True)
+                if bp_pg.is_engaged():
+                    hdr.label(text="预览护航生效中（停播/保存自动还原）", icon="INFO")
+
     # One-click migration banner whenever RigUI is not yet stored OR auto-run .py scripts still exist
     if tier != "stored" or embedded_autorun:
         mig = hdr.box()

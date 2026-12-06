@@ -11,8 +11,9 @@ OPERATIONS = {
     "bone-physics-tune",
     "bone-physics-bake",
     "bone-physics-export-copy",
+    "bone-physics-benchmark",
 }
-READ_ONLY = {"bone-physics-inspect"}
+READ_ONLY = {"bone-physics-inspect", "bone-physics-benchmark"}
 
 FIELDS = {
     "bone-physics-inspect": ({"rig"}, {"include_presets"}),
@@ -73,6 +74,19 @@ FIELDS = {
             "bake_deform_only",
         },
     ),
+    "bone-physics-benchmark": (
+        {"rig"},
+        {
+            "frames",
+            "subsurf",
+            "preview_guard",
+            "preview_guard_subsurf_mode",
+            "preview_guard_pause_art_normal",
+            "backend",
+            "verify_parity",
+            "synthetic_motion",
+        },
+    ),
 }
 
 
@@ -85,13 +99,19 @@ def validate(operation, parameters):
         or not parameters["rig"].strip()
     ):
         raise ValueError(f"{operation} requires {sorted(required)} and allows {sorted(optional)}")
-    for field in ("start", "end", "preroll", "loop_blend_frames"):
+    for field in ("start", "end", "preroll", "loop_blend_frames", "frames"):
         if field in parameters and (type(parameters[field]) is not int or abs(parameters[field]) > 100000):
             raise ValueError(f"{field} must be a finite integer")
+    if "frames" in parameters and not (4 <= parameters["frames"] <= 240):
+        raise ValueError("frames must be between 4 and 240")
     if "start" in parameters and "end" in parameters and parameters["end"] < parameters["start"]:
         raise ValueError("end frame must be >= start frame")
     if "mode" in parameters and parameters["mode"] not in {"adopt", "group", "template"}:
         raise ValueError("mode must be 'adopt', 'group', or 'template'")
+    if "backend" in parameters and parameters["backend"] not in {"AUTO", "NATIVE_C_XPBD", "NUMPY_ONLY", "NUMPY_XPBD"}:
+        raise ValueError("backend must be 'AUTO', 'NATIVE_C_XPBD', or 'NUMPY_ONLY'")
+    if "preview_guard_subsurf_mode" in parameters and parameters["preview_guard_subsurf_mode"] not in {"DROP_1", "DISABLE", "KEEP"}:
+        raise ValueError("preview_guard_subsurf_mode must be 'DROP_1', 'DISABLE', or 'KEEP'")
     if operation == "bone-physics-setup" and parameters.get("mode") == "template":
         if not parameters.get("template_id") and not parameters.get("template_file"):
             raise ValueError("mode='template' requires template_id or template_file")
@@ -369,6 +389,169 @@ def execute(bpy, operation, parameters, _job_dir):
         if src_err >= 2e-3:
             raise ValueError(f"Export copy world-space pose drifted from source rig by {src_err:.6g} m")
         return res
+
+    if operation == "bone-physics-benchmark":
+        import time
+        import numpy as np
+        from rigging_workflow.bone_physics import colliders as col_mod
+        from rigging_workflow.bone_physics import fast_pose, native_bridge, preview_guard, solver
+
+        n_frames = int(parameters.get("frames", 36))
+        subsurf_on = bool(parameters.get("subsurf", False))
+        pg_on = bool(parameters.get("preview_guard", False))
+        pg_mode = str(parameters.get("preview_guard_subsurf_mode", "DROP_1"))
+        pg_pause_an = bool(parameters.get("preview_guard_pause_art_normal", True))
+        bk_choice = str(parameters.get("backend", "AUTO"))
+        do_parity = bool(parameters.get("verify_parity", False))
+        want_synth = bool(parameters.get("synthetic_motion", False))
+
+        if not schema.has_state(rig):
+            raise ValueError(f"Rig '{rig.name}' has no bone_physics configuration")
+
+        st_init = schema.read_state(rig)
+        reset_frame = int(st_init["global"].get("reset_frame", 1))
+
+        for obj in scene.objects:
+            if obj.type == "MESH":
+                for m in obj.modifiers:
+                    if m.type == "SUBSURF":
+                        m.show_viewport = subsurf_on
+
+        has_act = bool(rig.animation_data and rig.animation_data.action)
+        if want_synth or not has_act:
+            act = bpy.data.actions.new("BP_CLI_Benchmark_Temp")
+            slot = act.slots.new(id_type="OBJECT", name=rig.name)
+            bag = act.layers.new("Bench").strips.new(type="KEYFRAME").channelbag(slot, ensure=True)
+            ad = rig.animation_data_create()
+            ad.action = act
+            ad.action_slot = slot
+            fr = np.arange(reset_frame, reset_frame + n_frames + 1, dtype=np.float64)
+            t = (fr - float(reset_frame)) / max(float(scene.render.fps), 1.0)
+            ramp = np.clip((fr - float(reset_frame)) / 4.0, 0.0, 1.0)
+            head_bn = next((b for b in ("头颅", "控制器-头颅", "head", "Head") if b in rig.pose.bones), None)
+            hips_bn = next((b for b in ("控制器-躯干", "躯干", "臀部", "root", "Hips") if b in rig.pose.bones), None)
+
+            def _add_fc(pb, attr, idx, vals):
+                fc = bag.fcurves.new(pb.path_from_id(attr), index=idx)
+                fc.keyframe_points.add(len(fr))
+                fc.keyframe_points.foreach_set("co", np.column_stack((fr, vals)).astype(np.float32).ravel())
+                fc.update()
+
+            if hips_bn:
+                pb = rig.pose.bones[hips_bn]
+                pb.rotation_mode = "QUATERNION"
+                _add_fc(pb, "location", 2, 0.07 * np.sin(2.0 * math.pi * 1.6 * t) * ramp)
+                ang_y = 0.24 * np.sin(2.0 * math.pi * 0.9 * t) * ramp
+                _add_fc(pb, "rotation_quaternion", 0, np.cos(0.5 * ang_y))
+                _add_fc(pb, "rotation_quaternion", 2, np.sin(0.5 * ang_y))
+            if head_bn:
+                pb = rig.pose.bones[head_bn]
+                pb.rotation_mode = "QUATERNION"
+                yaw = 0.50 * np.sin(2.0 * math.pi * 1.2 * t) * ramp
+                _add_fc(pb, "rotation_quaternion", 0, np.cos(0.5 * yaw))
+                _add_fc(pb, "rotation_quaternion", 2, np.sin(0.5 * yaw))
+
+        def _set_cfg(**kw):
+            st_cur = schema.read_state(rig)
+            st_cur["global"].update(kw)
+            schema.write_state(rig, st_cur)
+            runtime.invalidate_rig(rig)
+
+        def _bench(clear_cache: bool):
+            if clear_cache:
+                s = runtime.get_session(rig, create=True)
+                s.reset_all()
+                runtime._LAST_PRE_KEY = None
+                runtime._LAST_POST_KEY = None
+            scene.frame_set(reset_frame)
+            t0 = time.perf_counter()
+            for f in range(reset_frame + 1, reset_frame + n_frames + 1):
+                scene.frame_set(f)
+            dt_s = time.perf_counter() - t0
+            return {
+                "frames": n_frames,
+                "ms_per_frame": round((dt_s / n_frames) * 1000.0, 3),
+                "fps": round(n_frames / dt_s, 2) if dt_s > 0 else 0.0,
+            }
+
+        try:
+            if pg_on:
+                _set_cfg(
+                    enabled=True,
+                    preview_guard_enabled=True,
+                    preview_guard_subsurf_mode=pg_mode,
+                    preview_guard_pause_art_normal=pg_pause_an,
+                )
+                preview_guard.engage(scene, [rig], reason="cli_bench")
+
+            _set_cfg(enabled=False, backend=bk_choice)
+            r_dis = _bench(False)
+
+            _set_cfg(enabled=True, sync_mode="FAST_SINGLE_PASS", backend=bk_choice)
+            r_fc = _bench(True)
+            r_fw = _bench(False)
+
+            _set_cfg(enabled=True, sync_mode="EXACT", backend=bk_choice)
+            r_ec = _bench(True)
+            r_ew = _bench(False)
+
+            parity = None
+            if do_parity and native_bridge.is_native_available():
+                st_p = schema.read_state(rig)
+                p_bones = []
+                for g in st_p["groups"]:
+                    if g["kind"] == "SOFT_TISSUE":
+                        p_bones.extend(sb["deform"] for sb in g["soft_bindings"])
+                    else:
+                        p_bones.extend(g["bones"])
+
+                def _cap(bk_id):
+                    _set_cfg(enabled=True, sync_mode="EXACT", backend=bk_id)
+                    s = runtime.get_session(rig, create=True)
+                    s.reset_all()
+                    runtime._LAST_PRE_KEY = None
+                    runtime._LAST_POST_KEY = None
+                    pts = {}
+                    for f in range(reset_frame, reset_frame + min(n_frames, 30) + 1):
+                        scene.frame_set(f)
+                        ev = rig.evaluated_get(bpy.context.evaluated_depsgraph_get())
+                        pts[f] = {bn: tuple(ev.matrix_world @ ev.pose.bones[bn].tail) for bn in p_bones if bn in ev.pose.bones}
+                    return pts
+
+                p_np = _cap("NUMPY_ONLY")
+                p_c = _cap("NATIVE_C_XPBD")
+                max_err = 0.0
+                for f, mp in p_np.items():
+                    for bn, pa in mp.items():
+                        max_err = max(max_err, math.dist(pa, p_c[f][bn]) * 1000.0)
+                parity = {"native_vs_numpy_exact_max_err_mm": round(max_err, 6), "passed": max_err < 0.5}
+        finally:
+            preview_guard.release("cli_bench")
+
+        st_final = schema.read_state(rig)
+        return {
+            "rig": rig.name,
+            "active_backend": solver.active_backend_name(bk_choice),
+            "native_status": native_bridge.native_status(),
+            "fast_pose_verified": fast_pose.get_layout(rig).verified,
+            "group_count": len(st_final["groups"]),
+            "collider_count": len(st_final["colliders"]),
+            "settings": {
+                "frames": n_frames,
+                "subsurf": subsurf_on,
+                "preview_guard": pg_on,
+                "preview_guard_subsurf_mode": pg_mode,
+                "preview_guard_pause_art_normal": pg_pause_an,
+            },
+            "timings": {
+                "physics_disabled": r_dis,
+                "fast_single_pass_cold": r_fc,
+                "fast_single_pass_warm": r_fw,
+                "exact_cold": r_ec,
+                "exact_warm": r_ew,
+            },
+            "parity": parity,
+        }
 
     raise ValueError(f"Unsupported bone physics operation: {operation}")
 

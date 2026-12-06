@@ -18,11 +18,16 @@ class PackedChainTopology:
     group_name: str
     bone_names: List[str]
     pinned_mask: np.ndarray              # (N,) bool
+    pinned_u8: np.ndarray                # (N,) uint8 C-contiguous for native C kernel
     parent_names: List[Optional[str]]    # Blender parent bone name or None
     parent_idx: np.ndarray               # (N,) int32, -1 if external parent
     external_parents: List[str]          # unique non-group parent bone names
+    ext_parent_idx: np.ndarray           # (N,) int32 index in 0..E (E == __RIG__)
+    root_anchor_idx: np.ndarray          # (N,) int32 root external anchor index in 0..E
+    anchor_bone_groups: List[Tuple[int, np.ndarray]]  # (anchor_idx, int32 bone indices)
     level_indices: List[np.ndarray]      # per-depth bone indices
     level_parents: List[np.ndarray]      # per-depth parent_idx
+    level_specs: List[Tuple[Any, ...]]   # precomputed per-level mask flags
     rel_mats: np.ndarray                 # (N, 4, 4) B_parent^-1 @ B_bone (or B_bone if root)
     rest_lengths: np.ndarray             # (N,) float64
     chain_t: np.ndarray                  # (N,) float64 in [0, 1] root->tip
@@ -30,8 +35,66 @@ class PackedChainTopology:
     link_i: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
     link_j: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
     link_rest: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.float64))
+    link_valid: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=bool))
+    li_v: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
+    lj_v: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
+    wi_v: np.ndarray = field(default_factory=lambda: np.zeros((0, 1), dtype=np.float64))
+    wj_v: np.ndarray = field(default_factory=lambda: np.zeros((0, 1), dtype=np.float64))
     self_pair_i: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
     self_pair_j: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.int32))
+    _curves_key: Tuple[Any, ...] = ()
+    _curves_cache: Dict[str, np.ndarray] = field(default_factory=dict)
+
+    def ensure_baked_curves(self, params: Dict[str, Any]) -> Dict[str, np.ndarray]:
+        """Prebake per-bone curve arrays once per parameter snapshot (eliminates 5x np.interp per frame)."""
+        key = (
+            float(params["stiffness"]),
+            float(params["angle_stiffness"]),
+            float(params["damping"]),
+            float(params["gravity_scale"]),
+            float(params["bone_radius"]),
+            float(params["max_angle_deg"]),
+            tuple(params["stiffness_curve"]),
+            tuple(params["damping_curve"]),
+            tuple(params["gravity_curve"]),
+            tuple(params["radius_curve"]),
+            tuple(params["angle_limit_curve"]),
+        )
+        if self._curves_key == key and self._curves_cache:
+            return self._curves_cache
+        t = self.chain_t
+        sc_stiff = schema.sample_curve4(params["stiffness_curve"], t)
+        stiff = np.ascontiguousarray(np.clip(float(params["stiffness"]) * sc_stiff, 0.0, 1.0), dtype=np.float64)
+        angle_stiff = np.ascontiguousarray(
+            np.clip(float(params["angle_stiffness"]) * sc_stiff, 0.0, 1.0), dtype=np.float64
+        )
+        damp = np.ascontiguousarray(
+            np.clip(float(params["damping"]) * schema.sample_curve4(params["damping_curve"], t), 0.0, 0.98),
+            dtype=np.float64,
+        )
+        grav = np.ascontiguousarray(
+            float(params["gravity_scale"]) * schema.sample_curve4(params["gravity_curve"], t), dtype=np.float64
+        )
+        radii = np.ascontiguousarray(
+            np.maximum(float(params["bone_radius"]) * schema.sample_curve4(params["radius_curve"], t), 0.001),
+            dtype=np.float64,
+        )
+        max_ang_rad = np.radians(
+            np.clip(float(params["max_angle_deg"]) * schema.sample_curve4(params["angle_limit_curve"], t), 1.0, 178.0)
+        )
+        cos_lim = np.ascontiguousarray(np.cos(max_ang_rad), dtype=np.float64)
+        sin_lim = np.ascontiguousarray(np.sin(max_ang_rad), dtype=np.float64)
+        self._curves_cache = {
+            "stiff": stiff,
+            "angle_stiff": angle_stiff,
+            "damp": damp,
+            "grav": grav,
+            "radii": radii,
+            "cos_lim": cos_lim,
+            "sin_lim": sin_lim,
+        }
+        self._curves_key = key
+        return self._curves_cache
 
 
 def _bone_depth_in_set(bone, member_set: set) -> int:
@@ -178,24 +241,88 @@ def pack_chain_topology(rig, group: Dict[str, Any]) -> PackedChainTopology:
                 spi.append(i)
                 spj.append(j)
 
+    ext_parents_sorted = sorted(ext_parents_set)
+    ext_idx_map = {nm: idx for idx, nm in enumerate(ext_parents_sorted)}
+    rig_slot = len(ext_parents_sorted)
+
+    ext_parent_idx = np.full(n, rig_slot, dtype=np.int32)
+    root_anchor_idx = np.full(n, rig_slot, dtype=np.int32)
+    for lvl_arr, p_arr in zip(level_indices, level_parents):
+        for bi_v, pi_v in zip(lvl_arr, p_arr):
+            bi = int(bi_v)
+            pi = int(pi_v)
+            if pi >= 0:
+                root_anchor_idx[bi] = root_anchor_idx[pi]
+            else:
+                pn = parent_names[bi]
+                slot = ext_idx_map.get(pn, rig_slot) if pn else rig_slot
+                ext_parent_idx[bi] = slot
+                root_anchor_idx[bi] = slot
+
+    anchor_groups_dict: Dict[int, List[int]] = {}
+    for i in range(n):
+        anchor_groups_dict.setdefault(int(root_anchor_idx[i]), []).append(i)
+    anchor_bone_groups = [
+        (akey, np.ascontiguousarray(idxs, dtype=np.int32))
+        for akey, idxs in sorted(anchor_groups_dict.items())
+    ]
+
+    level_specs = []
+    for lvl_arr, p_arr in zip(level_indices, level_parents):
+        in_p = p_arr >= 0
+        all_in = bool(np.all(in_p))
+        any_in = bool(np.any(in_p))
+        pin_l = pinned_mask[lvl_arr]
+        has_pin = bool(np.any(pin_l))
+        level_specs.append((lvl_arr, p_arr, in_p, all_in, any_in, pin_l, has_pin))
+
+    link_i_arr = np.ascontiguousarray(li, dtype=np.int32)
+    link_j_arr = np.ascontiguousarray(lj, dtype=np.int32)
+    link_rest_arr = np.ascontiguousarray(lr, dtype=np.float64)
+    if len(link_i_arr) > 0:
+        wi = np.where(pinned_mask[link_i_arr], 0.0, 1.0)
+        wj = np.where(pinned_mask[link_j_arr], 0.0, 1.0)
+        wsum = wi + wj
+        link_valid = wsum > 1e-6
+        li_v = np.ascontiguousarray(link_i_arr[link_valid], dtype=np.int32)
+        lj_v = np.ascontiguousarray(link_j_arr[link_valid], dtype=np.int32)
+        wi_v = np.ascontiguousarray((wi[link_valid] / wsum[link_valid])[:, None], dtype=np.float64)
+        wj_v = np.ascontiguousarray((wj[link_valid] / wsum[link_valid])[:, None], dtype=np.float64)
+    else:
+        link_valid = np.zeros((0,), dtype=bool)
+        li_v = np.zeros((0,), dtype=np.int32)
+        lj_v = np.zeros((0,), dtype=np.int32)
+        wi_v = np.zeros((0, 1), dtype=np.float64)
+        wj_v = np.zeros((0, 1), dtype=np.float64)
+
     return PackedChainTopology(
         group_name=group["name"],
         bone_names=sorted_names,
-        pinned_mask=pinned_mask,
+        pinned_mask=np.ascontiguousarray(pinned_mask, dtype=bool),
+        pinned_u8=np.ascontiguousarray(pinned_mask.astype(np.uint8)),
         parent_names=parent_names,
-        parent_idx=parent_idx,
-        external_parents=sorted(ext_parents_set),
+        parent_idx=np.ascontiguousarray(parent_idx, dtype=np.int32),
+        external_parents=ext_parents_sorted,
+        ext_parent_idx=np.ascontiguousarray(ext_parent_idx, dtype=np.int32),
+        root_anchor_idx=np.ascontiguousarray(root_anchor_idx, dtype=np.int32),
+        anchor_bone_groups=anchor_bone_groups,
         level_indices=level_indices,
         level_parents=level_parents,
-        rel_mats=rel_mats,
-        rest_lengths=rest_lengths,
-        chain_t=chain_t,
-        outward_local=outward_local,
-        link_i=np.array(li, dtype=np.int32),
-        link_j=np.array(lj, dtype=np.int32),
-        link_rest=np.array(lr, dtype=np.float64),
-        self_pair_i=np.array(spi, dtype=np.int32),
-        self_pair_j=np.array(spj, dtype=np.int32),
+        level_specs=level_specs,
+        rel_mats=np.ascontiguousarray(rel_mats, dtype=np.float64),
+        rest_lengths=np.ascontiguousarray(rest_lengths, dtype=np.float64),
+        chain_t=np.ascontiguousarray(chain_t, dtype=np.float64),
+        outward_local=np.ascontiguousarray(outward_local, dtype=np.float64),
+        link_i=link_i_arr,
+        link_j=link_j_arr,
+        link_rest=link_rest_arr,
+        link_valid=link_valid,
+        li_v=li_v,
+        lj_v=lj_v,
+        wi_v=wi_v,
+        wj_v=wj_v,
+        self_pair_i=np.ascontiguousarray(spi, dtype=np.int32),
+        self_pair_j=np.ascontiguousarray(spj, dtype=np.int32),
     )
 
 

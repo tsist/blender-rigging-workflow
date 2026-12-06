@@ -17,7 +17,10 @@ SCHEMA_VERSION = 1
 GROUP_KINDS = ("HAIR_CHAIN", "SKIRT_CAPE", "SOFT_TISSUE", "ACCESSORY_TAIL")
 SYNC_MODES = ("FAST_SINGLE_PASS", "EXACT")
 COLLIDER_SHAPES = ("SPHERE", "CAPSULE", "BOX", "PLANE")
-SOLVER_BACKENDS = ("NUMPY_XPBD",)
+SOLVER_BACKENDS = ("AUTO", "NATIVE_C_XPBD", "NUMPY_ONLY")
+PREVIEW_GUARD_SUBSURF_MODES = ("DROP_1", "DISABLE", "KEEP")
+
+_STATE_READ_CACHE: Dict[int, Tuple[str, Dict[str, Any]]] = {}
 
 
 def clamp_float(value: Any, lo: float, hi: float, default: float) -> float:
@@ -71,8 +74,11 @@ def default_global_settings() -> Dict[str, Any]:
     return {
         "enabled": True,
         "sync_mode": "FAST_SINGLE_PASS",
-        "backend": "NUMPY_XPBD",
+        "backend": "AUTO",
         "pause_drag_recoil": False,
+        "preview_guard_enabled": False,
+        "preview_guard_subsurf_mode": "DROP_1",
+        "preview_guard_pause_art_normal": True,
         "reset_frame": 1,
         "gravity": [0.0, 0.0, -9.81],
         "wind_dir": [1.0, 0.0, 0.0],
@@ -364,8 +370,16 @@ def sanitize_state(raw: Any) -> Dict[str, Any]:
         sm = str(g_raw.get("sync_mode", gs["sync_mode"]))
         gs["sync_mode"] = sm if sm in SYNC_MODES else "FAST_SINGLE_PASS"
         bk = str(g_raw.get("backend", gs["backend"]))
-        gs["backend"] = bk if bk in SOLVER_BACKENDS else "NUMPY_XPBD"
+        if bk == "NUMPY_XPBD":
+            bk = "AUTO"
+        gs["backend"] = bk if bk in SOLVER_BACKENDS else "AUTO"
         gs["pause_drag_recoil"] = bool(g_raw.get("pause_drag_recoil", gs["pause_drag_recoil"]))
+        gs["preview_guard_enabled"] = bool(g_raw.get("preview_guard_enabled", gs["preview_guard_enabled"]))
+        pg_mode = str(g_raw.get("preview_guard_subsurf_mode", gs["preview_guard_subsurf_mode"]))
+        gs["preview_guard_subsurf_mode"] = pg_mode if pg_mode in PREVIEW_GUARD_SUBSURF_MODES else "DROP_1"
+        gs["preview_guard_pause_art_normal"] = bool(
+            g_raw.get("preview_guard_pause_art_normal", gs["preview_guard_pause_art_normal"])
+        )
         gs["reset_frame"] = clamp_int(g_raw.get("reset_frame"), -100000, 100000, gs["reset_frame"])
         gs["gravity"] = sanitize_vec3(g_raw.get("gravity"), gs["gravity"])
         gs["wind_dir"] = sanitize_vec3(g_raw.get("wind_dir"), gs["wind_dir"])
@@ -437,16 +451,48 @@ def has_state(rig) -> bool:
     return rig is not None and isinstance(rig.get(STATE_KEY), str) and bool(rig.get(STATE_KEY))
 
 
+def read_state_cached(rig) -> Dict[str, Any]:
+    """Read-only zero-parse cached state lookup for UI draw, GPU overlay, timers, and runtime hot paths."""
+    if rig is None:
+        return default_state()
+    raw_str = rig.get(STATE_KEY)
+    if not isinstance(raw_str, str) or not raw_str:
+        return default_state()
+    uid = getattr(rig, "session_uid", id(rig))
+    hit = _STATE_READ_CACHE.get(uid)
+    if hit is not None and hit[0] == raw_str:
+        return hit[1]
+    st = read_state(rig)
+    if len(_STATE_READ_CACHE) > 64:
+        _STATE_READ_CACHE.clear()
+    _STATE_READ_CACHE[uid] = (raw_str, st)
+    return st
+
+
+def clear_read_cache(rig=None) -> None:
+    if rig is None:
+        _STATE_READ_CACHE.clear()
+    else:
+        _STATE_READ_CACHE.pop(getattr(rig, "session_uid", id(rig)), None)
+
+
 def write_state(rig, state: Dict[str, Any]) -> Dict[str, Any]:
     clean = sanitize_state(state)
-    rig[STATE_KEY] = json.dumps(clean, ensure_ascii=False, allow_nan=False)
+    encoded = json.dumps(clean, ensure_ascii=False, allow_nan=False)
+    rig[STATE_KEY] = encoded
+    uid = getattr(rig, "session_uid", id(rig))
+    _STATE_READ_CACHE[uid] = (encoded, copy.deepcopy(clean))
     return clean
 
 
 def state_digest(state: Dict[str, Any]) -> str:
-    """Stable hash of physics simulation parameters (excludes UI overlay flags and bake records)."""
+    """Stable hash of physics simulation parameters (excludes UI overlay, preview guard & bake records)."""
     payload = {
-        "global": {k: v for k, v in state.get("global", {}).items() if not k.startswith("overlay_")},
+        "global": {
+            k: v
+            for k, v in state.get("global", {}).items()
+            if not k.startswith(("overlay_", "preview_guard_"))
+        },
         "groups": state.get("groups", []),
         "colliders": state.get("colliders", []),
         "mesh_colliders": state.get("mesh_colliders", []),

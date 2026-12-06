@@ -15,7 +15,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import bake, presets, rig_bridge, runtime, schema, topology
+from . import bake, native_bridge, presets, preview_guard, rig_bridge, runtime, schema, solver, topology
 
 OPTIONS = "rigging_bone_physics_ui_v1"
 _REGISTERED: List[Any] = []
@@ -59,7 +59,7 @@ def _group_items(self, context):
     rig = _target_rig(context)
     if rig is None or not schema.has_state(rig):
         return [("__NONE__", "（暂无分组）", "请先新建分组或一键接管当前骨架")]
-    state = schema.read_state(rig)
+    state = schema.read_state_cached(rig)
     items = []
     kind_labels = {
         "HAIR_CHAIN": "发束",
@@ -78,7 +78,7 @@ def _collider_items(self, context):
     rig = _target_rig(context)
     if rig is None or not schema.has_state(rig):
         return [("__NONE__", "（暂无碰撞体）", "")]
-    state = schema.read_state(rig)
+    state = schema.read_state_cached(rig)
     shape_labels = {"SPHERE": "球体", "CAPSULE": "胶囊", "BOX": "方盒", "PLANE": "平面"}
     items = []
     for c in state.get("colliders", []):
@@ -113,11 +113,15 @@ def sync_ui_from_rig(context, rig=None) -> None:
 
     _SYNCING = True
     try:
-        state = schema.read_state(rig)
+        state = schema.read_state_cached(rig)
         gs = state["global"]
         props.global_enabled = bool(gs["enabled"])
         props.sync_mode = gs["sync_mode"]
+        props.solver_backend = gs.get("backend", "AUTO")
         props.pause_drag_recoil = bool(gs["pause_drag_recoil"])
+        props.preview_guard_enabled = bool(gs.get("preview_guard_enabled", False))
+        props.preview_guard_subsurf_mode = gs.get("preview_guard_subsurf_mode", "DROP_1")
+        props.preview_guard_pause_art_normal = bool(gs.get("preview_guard_pause_art_normal", True))
         props.reset_frame = int(gs["reset_frame"])
         props.gravity = tuple(gs["gravity"])
         props.wind_dir = tuple(gs["wind_dir"])
@@ -226,7 +230,11 @@ def _push_global(props, context) -> None:
     gs = state["global"]
     gs["enabled"] = bool(props.global_enabled)
     gs["sync_mode"] = props.sync_mode
+    gs["backend"] = props.solver_backend
     gs["pause_drag_recoil"] = bool(props.pause_drag_recoil)
+    gs["preview_guard_enabled"] = bool(props.preview_guard_enabled)
+    gs["preview_guard_subsurf_mode"] = props.preview_guard_subsurf_mode
+    gs["preview_guard_pause_art_normal"] = bool(props.preview_guard_pause_art_normal)
     gs["reset_frame"] = int(props.reset_frame)
     gs["gravity"] = list(props.gravity)
     gs["wind_dir"] = list(props.wind_dir)
@@ -240,6 +248,13 @@ def _push_global(props, context) -> None:
     gs["overlay_soft_tissue"] = bool(props.overlay_soft_tissue)
     gs["overlay_alpha"] = float(props.overlay_alpha)
     schema.write_state(rig, state)
+    is_playing = bool(getattr(getattr(context, "screen", None), "is_animation_playing", False))
+    if not gs["enabled"] or not gs["preview_guard_enabled"]:
+        preview_guard.release(force_all=True)
+    elif preview_guard.is_engaged() or is_playing:
+        # Immediately engage or re-apply updated sub-options (e.g. KEEP or pause_art_normal) during live playback
+        preview_guard.release(force_all=True)
+        preview_guard.engage(context.scene, [rig], reason="playback")
     _tag_redraw()
 
 
@@ -364,8 +379,40 @@ class BP_UI_Options(bpy.types.PropertyGroup):
     )
     pause_drag_recoil: BoolProperty(
         name="暂停拖骨回弹",
-        description="时间轴暂停时，拖动头部/身体控制骨实时看到发束与软组织回弹（静止自动休眠）",
+        description="时间轴暂停时，拖动头部/身体控制骨局部唤醒对应物理组实时回弹（静稳后自动休眠）",
         default=False,
+        update=_push_global,
+    )
+    preview_guard_enabled: BoolProperty(
+        name="预览护航",
+        description="默认关闭；开启后仅在播放与拖骨期间临时降档视口细分/暂歇着色法向场，停播、松手、保存、烘焙与渲染自动还原",
+        default=False,
+        update=_push_global,
+    )
+    preview_guard_subsurf_mode: EnumProperty(
+        name="细分护航",
+        items=(
+            ("DROP_1", "降 1 级", "播放/拖骨期把视口细分临时降低 1 级（默认），停播立刻还原"),
+            ("DISABLE", "暂关细分", "播放/拖骨期临时关闭视口细分换取最高流畅度，停播立刻还原"),
+            ("KEEP", "保持细分", "播放/拖骨期不调整视口细分等级"),
+        ),
+        default="DROP_1",
+        update=_push_global,
+    )
+    preview_guard_pause_art_normal: BoolProperty(
+        name="暂歇法向场",
+        description="开启预览护航时，播放与拖骨期临时暂歇三渲二艺术法向场几何节点，停播与渲染 100% 自动还原",
+        default=True,
+        update=_push_global,
+    )
+    solver_backend: EnumProperty(
+        name="解算内核",
+        items=(
+            ("AUTO", "自动（优先原生 C）", "有原生 C 动态库时自动启用极速解算，缺库自动回退优化版纯 NumPy"),
+            ("NATIVE_C_XPBD", "原生 C 加速核", "显式优先调用编译后的原生 C 核，缺库自动回退纯 NumPy"),
+            ("NUMPY_ONLY", "仅纯 NumPy", "强制使用纯 Python/NumPy 矢量化内核（用于兼容对照或排查）"),
+        ),
+        default="AUTO",
         update=_push_global,
     )
     reset_frame: IntProperty(name="复位帧", default=1, update=_push_global)
@@ -1018,7 +1065,7 @@ class BP_PT_Main(bpy.types.Panel):
             row2.operator(BP_OT_AddGroupFromSelection.bl_idname, text="按选骨建组", icon="ADD")
             return
 
-        state = schema.read_state(rig)
+        state = schema.read_state_cached(rig)
         row_g = box.row(align=True)
         row_g.prop(props, "global_enabled", toggle=True, icon="PLAY")
         row_g.prop(props, "overlay_enabled", text="调试线框", toggle=True, icon="SHADING_WIRE")
@@ -1026,7 +1073,15 @@ class BP_PT_Main(bpy.types.Panel):
 
         row_m = box.row(align=True)
         row_m.prop(props, "sync_mode", expand=True)
-        box.prop(props, "pause_drag_recoil", toggle=True, icon="HAND")
+        row_ux = box.row(align=True)
+        row_ux.prop(props, "pause_drag_recoil", toggle=True, icon="HAND")
+        row_ux.prop(props, "preview_guard_enabled", toggle=True, icon="MOD_TIME")
+        if props.preview_guard_enabled:
+            row_pg = box.row(align=True)
+            row_pg.prop(props, "preview_guard_subsurf_mode", text="")
+            row_pg.prop(props, "preview_guard_pause_art_normal", toggle=True)
+            if preview_guard.is_engaged():
+                box.label(text="预览护航生效中（停播/保存自动还原）", icon="INFO")
 
         # Quick Setup / Whole-Rig Template & Group Preset Management
         box_p = layout.box()
@@ -1220,7 +1275,11 @@ class BP_PT_Main(bpy.types.Panel):
             row_ts.operator(BP_OT_SaveRigTemplate.bl_idname, text="保存整角色模板", icon="EXPORT")
 
             box_mt = layout.box()
-            box_mt.label(text="工程清理与视口优化", icon="TOOL_SETTINGS")
+            box_mt.label(text="解算内核与视口优化", icon="TOOL_SETTINGS")
+            box_mt.prop(props, "solver_backend")
+            active_bk = solver.active_backend_name(props.solver_backend)
+            bk_txt = "原生 C 动态库（极速）" if active_bk == "NATIVE_C_XPBD" else "优化版纯 NumPy（回退）"
+            box_mt.label(text=f"当前生效：{bk_txt}", icon="CHECKMARK" if active_bk == "NATIVE_C_XPBD" else "INFO")
             box_mt.operator(BP_OT_OptimizeSubsurf.bl_idname, icon="MOD_SUBSURF")
             box_mt.operator(BP_OT_CleanupLegacy.bl_idname, icon="BRUSH_DATA")
 
@@ -1265,14 +1324,31 @@ _CLASSES = (
 )
 
 
+@bpy.app.handlers.persistent
+def _on_load_post_sync(_dummy=None):
+    try:
+        ctx = bpy.context
+        if ctx is not None and ctx.scene is not None:
+            for obj in ctx.scene.objects:
+                if obj.type == "ARMATURE" and not obj.library and schema.has_state(obj):
+                    sync_ui_from_rig(ctx, obj)
+                    break
+    except Exception:
+        pass
+
+
 def register() -> None:
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
         _REGISTERED.append(cls)
     setattr(bpy.types.Scene, OPTIONS, bpy.props.PointerProperty(type=BP_UI_Options))
+    if _on_load_post_sync not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_on_load_post_sync)
 
 
 def unregister() -> None:
+    if _on_load_post_sync in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_on_load_post_sync)
     if hasattr(bpy.types.Scene, OPTIONS):
         delattr(bpy.types.Scene, OPTIONS)
     for cls in reversed(_REGISTERED):

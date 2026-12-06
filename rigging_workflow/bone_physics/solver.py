@@ -9,8 +9,36 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple
 import numpy as np
 
 from . import colliders as col_mod
-from . import schema
+from . import native_bridge, schema
 from .topology import PackedChainTopology
+
+
+def _batch_inv_3x3(m: np.ndarray) -> np.ndarray:
+    """Fast vectorized analytic cofactor 3x3 inverse avoiding np.linalg.inv LAPACK dispatch overhead."""
+    a00, a01, a02 = m[:, 0, 0], m[:, 0, 1], m[:, 0, 2]
+    a10, a11, a12 = m[:, 1, 0], m[:, 1, 1], m[:, 1, 2]
+    a20, a21, a22 = m[:, 2, 0], m[:, 2, 1], m[:, 2, 2]
+    c00 = a11 * a22 - a12 * a21
+    c01 = -(a10 * a22 - a12 * a20)
+    c02 = a10 * a21 - a11 * a20
+    det = a00 * c00 + a01 * c01 + a02 * c02
+    if np.any(np.abs(det) < 1e-12):
+        try:
+            return np.linalg.inv(m)
+        except np.linalg.LinAlgError:
+            return np.linalg.pinv(m)
+    inv_det = 1.0 / det
+    out = np.empty_like(m)
+    out[:, 0, 0] = c00 * inv_det
+    out[:, 0, 1] = -(a01 * a22 - a02 * a21) * inv_det
+    out[:, 0, 2] = (a01 * a12 - a02 * a11) * inv_det
+    out[:, 1, 0] = c01 * inv_det
+    out[:, 1, 1] = (a00 * a22 - a02 * a20) * inv_det
+    out[:, 1, 2] = -(a00 * a12 - a02 * a10) * inv_det
+    out[:, 2, 0] = c02 * inv_det
+    out[:, 2, 1] = -(a00 * a21 - a01 * a20) * inv_det
+    out[:, 2, 2] = (a00 * a11 - a01 * a10) * inv_det
+    return out
 
 
 def _vec_norm(a: np.ndarray, keepdims: bool = False) -> np.ndarray:
@@ -130,6 +158,9 @@ class ChainSolverState:
     prev_ext_rot: Dict[str, np.ndarray] = field(default_factory=dict)                         # ext parent -> (3, 3)
     prev_quats: np.ndarray = field(default_factory=lambda: np.zeros((0, 4), dtype=np.float64))
     link_stretch_ratios: np.ndarray = field(default_factory=lambda: np.zeros((0,), dtype=np.float64))
+    native_ext_pos: Optional[np.ndarray] = None
+    native_ext_rot: Optional[np.ndarray] = None
+    out_quats_buf: Optional[np.ndarray] = None
     sim_time: float = 0.0
 
     def reset(self) -> None:
@@ -138,6 +169,8 @@ class ChainSolverState:
             self.vel[:] = 0.0
         self.prev_ext_pos.clear()
         self.prev_ext_rot.clear()
+        self.native_ext_pos = None
+        self.native_ext_rot = None
         self.sim_time = 0.0
 
 
@@ -271,18 +304,16 @@ class NumPyXPBDBackend:
         substeps = max(1, min(8, int(params.get("substeps", 4))))
         sub_dt = dt / float(substeps)
 
-        # Sample 4-point root-to-tip curves
+        # Use prebaked per-bone 4-point curves (eliminates 5x np.interp every frame!)
         t = topo.chain_t
-        stiff_arr = np.clip(float(params["stiffness"]) * schema.sample_curve4(params["stiffness_curve"], t), 0.0, 1.0)
-        angle_stiff_arr = np.clip(float(params["angle_stiffness"]) * schema.sample_curve4(params["stiffness_curve"], t), 0.0, 1.0)
-        damp_arr = np.clip(float(params["damping"]) * schema.sample_curve4(params["damping_curve"], t), 0.0, 0.98)
-        grav_arr = float(params["gravity_scale"]) * schema.sample_curve4(params["gravity_curve"], t)
-        radii_arr = np.maximum(float(params["bone_radius"]) * schema.sample_curve4(params["radius_curve"], t), 0.001)
-        max_ang_rad = np.radians(
-            np.clip(float(params["max_angle_deg"]) * schema.sample_curve4(params["angle_limit_curve"], t), 1.0, 178.0)
-        )
-        cos_lim = np.cos(max_ang_rad)
-        sin_lim = np.sin(max_ang_rad)
+        curves = topo.ensure_baked_curves(params)
+        stiff_arr = curves["stiff"]
+        angle_stiff_arr = curves["angle_stiff"]
+        damp_arr = curves["damp"]
+        grav_arr = curves["grav"]
+        radii_arr = curves["radii"]
+        cos_lim = curves["cos_lim"]
+        sin_lim = curves["sin_lim"]
 
         # World / Local inertia & KawaiiPhysics world-motion damping (teleport & spin stabilizer!)
         world_inertia = float(params["world_inertia"])
@@ -306,33 +337,21 @@ class NumPyXPBDBackend:
         carry_loc = 1.0 - world_inertia * (1.0 - wd_loc)
         carry_rot = 1.0 - local_inertia * (1.0 - wd_rot)
 
-        root_ext_map: Dict[int, str] = {}
-        for lvl_arr, p_arr in zip(topo.level_indices, topo.level_parents):
-            for bi, pi in zip(lvl_arr, p_arr):
-                if pi >= 0:
-                    root_ext_map[int(bi)] = root_ext_map[int(pi)]
-                else:
-                    pn = topo.parent_names[int(bi)]
-                    root_ext_map[int(bi)] = pn if (pn and pn in cur_ext_pos) else "__RIG__"
-        ext_anchor_keys = [root_ext_map[i] for i in range(n)]
-
         pos = state.pos.copy()
         vel = state.vel.copy()
 
-        # Apply rigid carry-over per external anchor group (prevents teleport & 180-deg snap explosion!)
-        for akey in set(ext_anchor_keys):
+        # Apply rigid carry-over per precomputed external anchor group (prevents teleport & 180-deg snap explosion!)
+        n_ext = len(topo.external_parents)
+        for a_slot, idx_a in topo.anchor_bone_groups:
+            akey = topo.external_parents[a_slot] if a_slot < n_ext else "__RIG__"
             p0 = state.prev_ext_pos.get(akey, cur_ext_pos[akey])
             r0 = state.prev_ext_rot.get(akey, cur_ext_rot[akey])
             p1 = cur_ext_pos[akey]
             r1 = cur_ext_rot[akey]
             dp = p1 - p0
-            dp_norm = float(np.linalg.norm(dp))
+            dp_norm = float(math.sqrt(float(dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2])))
             drot = r1 @ r0.T
-            idx_a = np.array([i for i, k in enumerate(ext_anchor_keys) if k == akey], dtype=np.int32)
-            if len(idx_a) == 0:
-                continue
 
-            # Compute effective rigid carry fraction (100% carry on any motion beyond max_speed*dt)
             eff_carry = carry_loc
             if dp_norm > max_speed * dt and dp_norm > 1e-6:
                 eff_carry = max(eff_carry, 1.0 - (max_speed * dt) / dp_norm)
@@ -405,18 +424,14 @@ class NumPyXPBDBackend:
         if np.any(has_in_parent):
             solved_heads[has_in_parent] = pos[topo.parent_idx[has_in_parent]] + child_head_gap[has_in_parent]
 
-        # Precompute lateral link gain once per frame
+        # Use precomputed lateral link arrays & level specs from topology
         if use_links:
             li, lj, lrest = topo.link_i, topo.link_j, topo.link_rest
             link_max_l = lrest * link_max_stretch
             link_k_base = 1.0 - math.pow(max(1.0 - link_stiff * 0.85, 1e-4), 1.0 / substeps)
-            wi = np.where(pinned[li], 0.0, 1.0)
-            wj = np.where(pinned[lj], 0.0, 1.0)
-            wsum = wi + wj
-            link_valid = wsum > 1e-6
-            li_v, lj_v = li[link_valid], lj[link_valid]
-            wi_v = (wi[link_valid] / wsum[link_valid])[:, None]
-            wj_v = (wj[link_valid] / wsum[link_valid])[:, None]
+            link_valid = topo.link_valid
+            li_v, lj_v = topo.li_v, topo.lj_v
+            wi_v, wj_v = topo.wi_v, topo.wj_v
 
         # Precompute wind ortho vector once per frame
         wind_ortho = np.cross(wind_dir, np.array([0.0, 0.0, 1.0]))
@@ -427,15 +442,7 @@ class NumPyXPBDBackend:
         has_free = bool(np.any(free_mask))
         fric_keep = math.pow(max(1.0 - col_friction, 0.05), 1.0 / substeps) if col_friction > 1e-4 else 1.0
 
-        # Precompute fast per-level flags once (eliminates thousands of np.all/np.any calls per frame!)
-        level_specs = []
-        for lvl_arr, p_arr in zip(topo.level_indices, topo.level_parents):
-            in_p = p_arr >= 0
-            all_in = bool(np.all(in_p))
-            any_in = bool(np.any(in_p))
-            pin_l = pinned[lvl_arr]
-            has_pin = bool(np.any(pin_l))
-            level_specs.append((lvl_arr, p_arr, in_p, all_in, any_in, pin_l, has_pin))
+        level_specs = topo.level_specs
 
         for _s_idx in range(substeps):
             state.sim_time += sub_dt
@@ -664,10 +671,7 @@ class NumPyXPBDBackend:
             # Snap particle strictly onto final solved bone tip so next frame starts exact
             pos[lvl_arr] = heads_l + np.where(pin_l[:, None], rdir_local, d_unit) * world_lengths[lvl_arr, None]
 
-            try:
-                inv_zero_rot = np.linalg.inv(zero_rot)
-            except np.linalg.LinAlgError:
-                inv_zero_rot = np.linalg.pinv(zero_rot)
+            inv_zero_rot = _batch_inv_3x3(zero_rot)
             sim_dir_loc = np.einsum("nij,nj->ni", inv_zero_rot, d_unit)
             sim_dir_loc /= np.maximum(_vec_norm(sim_dir_loc, keepdims=True), 1e-8)
 
@@ -695,10 +699,77 @@ class NumPyXPBDBackend:
         return mat3 / np.maximum(cols[None, :], 1e-8)
 
 
+class NativeCXPBDBackend:
+    """Compiled C99 L1-cache Small-Steps XPBD solver (~100x faster than NumPy) with seamless fallback."""
+
+    name = "NATIVE_C_XPBD"
+
+    def __init__(self, fallback: NumPyXPBDBackend) -> None:
+        self._fallback = fallback
+
+    def step_chain_group(
+        self,
+        topo: PackedChainTopology,
+        state: ChainSolverState,
+        params: Dict[str, Any],
+        global_cfg: Dict[str, Any],
+        ext_parent_mats: Dict[str, np.ndarray],
+        rig_world_mat: np.ndarray,
+        base_quats: np.ndarray,
+        base_locs: np.ndarray,
+        base_scales: np.ndarray,
+        world_colliders: col_mod.WorldColliders,
+        dt: float,
+        effective_mix: float,
+    ) -> np.ndarray:
+        # Rare BVHTree mesh collider fallback stays in Python/NumPy
+        if world_colliders.meshes or not native_bridge.is_native_available():
+            return self._fallback.step_chain_group(
+                topo, state, params, global_cfg, ext_parent_mats, rig_world_mat,
+                base_quats, base_locs, base_scales, world_colliders, dt, effective_mix,
+            )
+
+        n = len(topo.bone_names)
+        if n == 0:
+            return np.zeros((0, 4), dtype=np.float64)
+
+        n_ext = len(topo.external_parents)
+        ext_mats = np.empty((n_ext + 1, 4, 4), dtype=np.float64)
+        for idx, nm in enumerate(topo.external_parents):
+            ext_mats[idx] = ext_parent_mats.get(nm, rig_world_mat)
+        ext_mats[n_ext] = rig_world_mat
+
+        return native_bridge.call_step_chain_native(
+            topo,
+            state,
+            params,
+            global_cfg,
+            ext_mats,
+            base_quats,
+            base_locs,
+            base_scales,
+            world_colliders,
+            dt,
+            effective_mix,
+        )
+
+
+_NUMPY_BACKEND = NumPyXPBDBackend()
+_NATIVE_BACKEND = NativeCXPBDBackend(_NUMPY_BACKEND)
 _BACKENDS: Dict[str, SolverBackend] = {
-    "NUMPY_XPBD": NumPyXPBDBackend(),
+    "NUMPY_ONLY": _NUMPY_BACKEND,
+    "NUMPY_XPBD": _NUMPY_BACKEND,
+    "NATIVE_C_XPBD": _NATIVE_BACKEND,
 }
 
 
-def get_backend(name: str = "NUMPY_XPBD") -> SolverBackend:
-    return _BACKENDS.get(name, _BACKENDS["NUMPY_XPBD"])
+def get_backend(name: str = "AUTO") -> SolverBackend:
+    if name == "NUMPY_ONLY":
+        return _NUMPY_BACKEND
+    if name in ("AUTO", "NATIVE_C_XPBD", "NUMPY_XPBD") and native_bridge.is_native_available():
+        return _NATIVE_BACKEND
+    return _NUMPY_BACKEND
+
+
+def active_backend_name(configured: str = "AUTO") -> str:
+    return get_backend(configured).name

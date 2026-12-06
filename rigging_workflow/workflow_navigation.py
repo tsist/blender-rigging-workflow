@@ -47,8 +47,9 @@ ROUTES = {
     'face_capture_ui': ('FACE', 1, '05 · 采样为角色Key'),
     'face_key_revision_ui': ('FACE', 1, '06 · 修订已有Key'),
     'face_key_mapping_ui': ('FACE', 1, '07 · 显式Key映射'),
-    'elastic_ui': ('DYNAMIC', 0, '01 · 胸臀弹性'),
-    'surface_dynamic_ui': ('DYNAMIC', 0, '02 · 发束与裙摆'),
+    'bone_physics_ui': ('DYNAMIC', 0, '01 · 骨骼实时物理与软组织'),
+    'elastic_ui': ('DYNAMIC', 2, '旧版兼容 · 胸臀离线弹性'),
+    'surface_dynamic_ui': ('DYNAMIC', 2, '旧版兼容 · 发裙离线动态'),
     'retarget_ui': ('MOTION', 0, '01 · FBX / BVH身体与手指'),
     'retarget_mmd_ui': ('MOTION', 0, '02 · MMD身体、表情与眼控'),
     'retarget_mmd_import_ui': ('MOTION', 0, 'MMD文件导入'),
@@ -72,7 +73,7 @@ HINTS = {
     'BIND': '新建独立角色，按身体与部件完成绑定；原输入保留。',
     'CONTROL': '直接调整角色控制。保姿态切换使用匹配按钮。',
     'FACE': '日常调整表情；制作、采样和Key修订位于进阶。',
-    'DYNAMIC': '基础动作确定后捕获动态；动作或参数改变须重新捕获。',
+    'DYNAMIC': '支持发束/裙摆/软组织实时物理预览与一键非破坏 NLA 烘焙；兼容任意本地骨架。',
     'MOTION': '选择来源并制作独立候选，预览后正式使用；可撤回。',
     'MAINTAIN': '可局部维护原骨架，角色模板返工位于进阶。',
 }
@@ -329,7 +330,7 @@ def _make_poll(destination, minimum, original, module):
             return False
         rig = current_target(context)[0]
         if rig and rig.get('rigging_modular_v1') and module not in {
-                'modular_ui', 'skinning_policy_ui', 'local_skinning_ui', 'native_maintenance_ui'}:
+                'modular_ui', 'skinning_policy_ui', 'local_skinning_ui', 'native_maintenance_ui', 'bone_physics_ui'}:
             return False
         sources = {'retarget_ui': 'BODY', 'retarget_job_ui': 'BODY',
                    'retarget_mmd_ui': 'MMD', 'retarget_mmd_import_ui': 'MMD',

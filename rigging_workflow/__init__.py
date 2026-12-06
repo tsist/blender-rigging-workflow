@@ -15,11 +15,12 @@ bl_info = {
 _PACKAGE_REGISTERED = False
 _REGISTERED_MODULES = []
 _MODULE_ORDER = (
-    'ui', 'workspace_setup', 'positioning_ui', 'inspection_ui', 'control_panel', 'accessory_ui', 'modular_ui',
+    'ui', 'workspace_setup', 'positioning_ui', 'inspection_ui', 'control_panel', 'rig_ui.rig_ui_panel', 'accessory_ui', 'modular_ui',
     'generation_ui', 'workflow_ui', 'corrective_ui', 'skinning_ui',
     'skinning_plan_ui', 'skinning_policy_ui', 'local_skinning_ui', 'weight_repair_ui', 'skin_parts_ui',
     'face_modes_ui', 'face_daily_ui', 'face_capture_ui', 'face_pose_library_ui',
     'face_expression_controls_ui', 'face_key_mapping_ui', 'face_key_revision_ui',
+    'bone_physics', 'bone_physics.bone_physics_ui',
     'elastic', 'elastic_ui', 'surface_dynamic', 'surface_dynamic_ui',
     'native_maintenance_ui', 'author_rework_ui', 'retarget_ui', 'retarget_headneck_ui',
     'retarget_mmd_ui', 'retarget_mmd_import_ui', 'retarget_job_ui', 'retarget_mmd_job_ui',

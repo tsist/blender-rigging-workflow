@@ -246,23 +246,45 @@ def _control(layout, context, rig):
     if rig is None:
         layout.label(text='请选择要操作的角色骨架', icon='INFO')
         return
+    opts = navigation.options(context)
+    advanced = bool(opts and opts.workspace_level == 'ADVANCED')
+    rig_ui_mod = navigation._module('rig_ui_panel')
+    bp_mod = navigation._module('bone_physics_ui')
+
     if rig.get('rigging_modular_v1'):
         module = navigation._module('modular_ui')
         if module.options(context).rig == rig:
             module.MODULAR_PT_Control.draw(SimpleNamespace(layout=layout), context)
         else:
             layout.label(text='点击「进入角色」以绑定当前控制目标', icon='INFO')
-        return
-    module = navigation._module('control_panel')
-    if module:
-        try:
-            character = module.current_rig(context)
-            module._button(layout, 'c94_workflow.control_pose', character, text='进入姿态模式', icon='POSE_HLT')
-            _, body = section_panel(layout, 'RIG_SEC_daily_controls', '身体与四肢控制', default_closed=False)
-            if body is not None:
-                module.C94CTRL_PT_Character.draw(SimpleNamespace(layout=body), context)
-        except ValueError as error:
-            status_banner(layout, context, str(error), kind='INFO', icon_pack=_ICONS)
+        if rig_ui_mod is not None and rig.get('rigging_rigui_v1'):
+            _, rui_body = section_panel(layout, 'RIG_SEC_modular_rigui', '通用骨架界面', default_closed=True)
+            if rui_body is not None:
+                rig_ui_mod.draw_rig_ui(rui_body, context, rig, advanced=advanced)
+    elif rig.get('c94_generated_rig_v1'):
+        module = navigation._module('control_panel')
+        if module:
+            try:
+                character = module.current_rig(context)
+                module._button(layout, 'c94_workflow.control_pose', character, text='进入姿态模式', icon='POSE_HLT')
+                _, body = section_panel(layout, 'RIG_SEC_daily_controls', '身体与四肢控制', default_closed=False)
+                if body is not None:
+                    module.C94CTRL_PT_Character.draw(SimpleNamespace(layout=body), context)
+            except ValueError as error:
+                status_banner(layout, context, str(error), kind='INFO', icon_pack=_ICONS)
+        if rig_ui_mod is not None and rig.get('rigging_rigui_v1'):
+            _, rui_body = section_panel(layout, 'RIG_SEC_c94_rigui', '通用骨架界面', default_closed=True)
+            if rui_body is not None:
+                rig_ui_mod.draw_rig_ui(rui_body, context, rig, advanced=advanced)
+    elif rig_ui_mod is not None:
+        rig_ui_mod.draw_rig_ui(layout, context, rig, advanced=advanced)
+    else:
+        layout.label(text='未加载通用骨架界面模块', icon='INFO')
+
+    if not advanced and bp_mod is not None:
+        _, bp_body = section_panel(layout, 'RIG_SEC_daily_bone_physics', '骨骼实时物理与软组织', default_closed=True)
+        if bp_body is not None:
+            bp_mod.BP_PT_Main.draw(SimpleNamespace(layout=bp_body), context)
 
 
 def _face(layout, context, rig):

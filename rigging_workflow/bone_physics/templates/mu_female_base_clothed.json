@@ -1,0 +1,253 @@
+{
+  "schema": "rigging.bone-physics-template.v1",
+  "id": "mu_female_base_clothed",
+  "label": "MU标准体型女性（穿着常规服装）",
+  "description": "适用于 MU 标准体型女性穿着校服/日常外衣与裤裙状态：发束沿用素模标定，胸臀软组织收敛微弹以防穿破外衣",
+  "body_type": "MU标准体型女性素模",
+  "clothing_state": "clothed",
+  "source_rig": "千早爱音-素体骨架",
+  "global": {
+    "enabled": true,
+    "sync_mode": "FAST_SINGLE_PASS",
+    "backend": "NUMPY_XPBD",
+    "pause_drag_recoil": false,
+    "reset_frame": 1,
+    "gravity": [
+      0.0,
+      0.0,
+      -9.81
+    ],
+    "wind_dir": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "wind_strength": 0.0,
+    "wind_turbulence": 0.35,
+    "wind_freq": 1.6
+  },
+  "roles": {
+    "front_hair": {
+      "default_name": "前发物理",
+      "kind": "HAIR_CHAIN",
+      "preset_id": "hair_bangs",
+      "bridge": {
+        "settings_bone": "骨架设置",
+        "enable_prop": "前发物理",
+        "mix_prop": ""
+      },
+      "params": {
+        "mix": 1.0,
+        "stiffness": 0.52,
+        "damping": 0.28,
+        "gravity_scale": 0.35,
+        "wind_scale": 0.4,
+        "collision_enabled": true,
+        "self_collision_enabled": false,
+        "substeps": 4,
+        "angle_stiffness": 0.54,
+        "gravity_falloff": 0.25,
+        "stretch_stiffness": 0.99,
+        "world_inertia": 0.58,
+        "local_inertia": 0.85,
+        "world_damping_loc": 0.28,
+        "world_damping_rot": 0.24,
+        "max_world_speed": 7.5,
+        "max_angle_deg": 34.0,
+        "backstop_enabled": true,
+        "backstop_distance": 0.015,
+        "backstop_radius": 0.042,
+        "lateral_links_enabled": true,
+        "lateral_stiffness": 0.26,
+        "lateral_max_stretch": 1.4,
+        "lateral_max_distance": 0.045,
+        "bone_radius": 0.006,
+        "collision_friction": 0.12,
+        "collision_margin": 0.001,
+        "self_collision_radius_scale": 0.85,
+        "stiffness_curve": [
+          1.0,
+          0.86,
+          0.68,
+          0.48
+        ],
+        "damping_curve": [
+          0.95,
+          1.0,
+          1.05,
+          1.15
+        ],
+        "gravity_curve": [
+          0.45,
+          0.75,
+          0.95,
+          1.0
+        ],
+        "radius_curve": [
+          1.0,
+          0.95,
+          0.85,
+          0.72
+        ],
+        "angle_limit_curve": [
+          0.55,
+          0.8,
+          1.0,
+          1.15
+        ]
+      }
+    },
+    "rear_hair": {
+      "default_name": "后发物理",
+      "kind": "HAIR_CHAIN",
+      "preset_id": "hair_long",
+      "bridge": {
+        "settings_bone": "骨架设置",
+        "enable_prop": "后发物理",
+        "mix_prop": ""
+      },
+      "params": {
+        "mix": 1.0,
+        "stiffness": 0.3,
+        "damping": 0.24,
+        "gravity_scale": 0.5,
+        "wind_scale": 0.7,
+        "collision_enabled": true,
+        "self_collision_enabled": false,
+        "substeps": 4,
+        "angle_stiffness": 0.32,
+        "gravity_falloff": 0.45,
+        "stretch_stiffness": 0.99,
+        "world_inertia": 0.74,
+        "local_inertia": 0.92,
+        "world_damping_loc": 0.22,
+        "world_damping_rot": 0.18,
+        "max_world_speed": 8.5,
+        "max_angle_deg": 72.0,
+        "backstop_enabled": false,
+        "backstop_distance": 0.012,
+        "backstop_radius": 0.07,
+        "lateral_links_enabled": true,
+        "lateral_stiffness": 0.42,
+        "lateral_max_stretch": 1.28,
+        "lateral_max_distance": 0.085,
+        "bone_radius": 0.009,
+        "collision_friction": 0.14,
+        "collision_margin": 0.002,
+        "self_collision_radius_scale": 0.9,
+        "stiffness_curve": [
+          1.0,
+          0.78,
+          0.56,
+          0.35
+        ],
+        "damping_curve": [
+          0.92,
+          1.0,
+          1.06,
+          1.18
+        ],
+        "gravity_curve": [
+          0.65,
+          0.92,
+          1.02,
+          1.1
+        ],
+        "radius_curve": [
+          1.0,
+          1.0,
+          0.92,
+          0.8
+        ],
+        "angle_limit_curve": [
+          0.68,
+          0.88,
+          1.0,
+          1.15
+        ]
+      }
+    },
+    "soft_breast": {
+      "default_name": "胸部软组织",
+      "kind": "SOFT_TISSUE",
+      "preset_id": "soft_breast_clothed",
+      "bridge": {
+        "settings_bone": "骨架设置",
+        "enable_prop": "胸部弹性启用",
+        "mix_prop": "胸部弹性混合"
+      },
+      "params": {
+        "mix": 1.0,
+        "stiffness": 0.44,
+        "damping": 0.3,
+        "gravity_scale": 0.8,
+        "wind_scale": 0.0,
+        "collision_enabled": true,
+        "self_collision_enabled": false,
+        "substeps": 4,
+        "freq_x": 3.8,
+        "freq_y": 4.6,
+        "freq_z": 4.4,
+        "damping_ratio": 0.46,
+        "rot_inertia": 0.45,
+        "gravity_sag": 0.003,
+        "max_disp_x": 0.01,
+        "max_disp_y": 0.009,
+        "max_disp_z": 0.014,
+        "max_angle_deg": 9.0,
+        "squash_stretch": 0.24,
+        "max_stretch": 1.05,
+        "max_squish": 0.95,
+        "volume_preserve": true,
+        "immobile": 0.32,
+        "max_world_accel": 55.0,
+        "bone_radius": 0.045,
+        "collider_push": 0.85
+      }
+    },
+    "soft_glute": {
+      "default_name": "臀部软组织",
+      "kind": "SOFT_TISSUE",
+      "preset_id": "soft_glute_clothed",
+      "bridge": {
+        "settings_bone": "骨架设置",
+        "enable_prop": "臀部弹性启用",
+        "mix_prop": "臀部弹性混合"
+      },
+      "params": {
+        "mix": 1.0,
+        "stiffness": 0.44,
+        "damping": 0.3,
+        "gravity_scale": 0.7,
+        "wind_scale": 0.0,
+        "collision_enabled": true,
+        "self_collision_enabled": false,
+        "substeps": 4,
+        "freq_x": 4.8,
+        "freq_y": 5.0,
+        "freq_z": 4.3,
+        "damping_ratio": 0.48,
+        "rot_inertia": 0.35,
+        "gravity_sag": 0.002,
+        "max_disp_x": 0.007,
+        "max_disp_y": 0.008,
+        "max_disp_z": 0.012,
+        "max_angle_deg": 7.0,
+        "squash_stretch": 0.2,
+        "max_stretch": 1.04,
+        "max_squish": 0.96,
+        "volume_preserve": true,
+        "immobile": 0.35,
+        "max_world_accel": 55.0,
+        "bone_radius": 0.055,
+        "collider_push": 0.75
+      }
+    }
+  },
+  "collider_policy": {
+    "auto_fit": true,
+    "prefer_existing_shells": true,
+    "exclude_host_torso_from_soft_tissue": true,
+    "reference_collider_count": 13
+  }
+}

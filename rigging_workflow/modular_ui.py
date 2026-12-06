@@ -37,6 +37,8 @@ class MODULAR_Options(bpy.types.PropertyGroup):
     fingers_r: BoolProperty(name='右手五指', default=False)
     face: BoolProperty(name='面部控制', default=False)
     segmented_limbs: BoolProperty(name='两段肢体 B-Bone', default=False)
+    auto_bone_physics: BoolProperty(name='生成后自动挂载骨骼物理预设', default=True,
+        description='生成新骨架后自动拟合身体解析碰撞体，并为尾巴/发束/软组织挂载对应物理预设')
     forward: EnumProperty(name='模型正面', items=(('-Y', '-Y', '正面朝-Y，Z向上'),
         ('Y', '+Y', '正面朝+Y，Z向上'), ('+X', '+X', '正面朝+X，Z向上'),
         ('-X', '-X', '正面朝-X，Z向上')), default='-Y')
@@ -244,6 +246,18 @@ class MODULAR_OT_Generate(bpy.types.Operator):
                 output = modular_rig.generate(context.scene, props.reference, label=props.label, allow_runtime_enable=True)
             workbench_ui.theme_created_collections(before)
             props.rig = output['rig']
+            if props.auto_bone_physics:
+                from .bone_physics import rig_bridge as bp_bridge, schema as bp_schema, topology as bp_topo
+                cols = bp_topo.auto_fit_colliders(props.rig, scene=context.scene, prefer_existing_shells=False)
+                st = bp_schema.read_state(props.rig)
+                st['colliders'] = cols
+                bp_schema.write_state(props.rig, st)
+                # Bind generated tail FK chain if present
+                tail_bones = [b.name for b in props.rig.data.bones if 'tail' in b.name.lower() and not b.name.startswith(('DEF-', 'MCH-', 'ORG-'))]
+                if tail_bones:
+                    bp_bridge.setup_group_from_preset(props.rig, '尾巴物理', 'accessory_tail', tail_bones, auto_links=False)
+                # Also auto-bind any detected hair or soft-tissue bones
+                bp_bridge.adopt_rig_with_presets(props.rig, scene=context.scene, include_hair=True, include_soft_tissue=True, fit_colliders=False, mute_legacy_cloth=False)
             _clear_results(props)
             _select(context, props.rig, 'BIND', role=True)
             props.message = '骨架已生成；原参考与旧角色保留，继续绑定原始模型'
@@ -573,6 +587,7 @@ class MODULAR_PT_Prepare(bpy.types.Panel):
             layout.label(text='请重点从正侧面核对髋关节位置')
         layout.operator(MODULAR_OT_EditReference.bl_idname)
         layout.operator(MODULAR_OT_Confirm.bl_idname)
+        layout.prop(p, 'auto_bone_physics')
         layout.operator(MODULAR_OT_Generate.bl_idname)
         layout.label(text=p.message)
 

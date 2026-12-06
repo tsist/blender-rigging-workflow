@@ -24,11 +24,17 @@ FACTORY_OPERATIONS = {"retarget-fbx-inspect", "retarget-profile-build"}
 
 
 def operation_modules():
+    import bone_physics_ops
     import modular_ops
     import posing_ops
     import retarget_ops
+    import rig_ui_ops
 
-    return {name: module for module in (modular_ops, posing_ops, retarget_ops) for name in module.OPERATIONS}
+    return {
+        name: module
+        for module in (bone_physics_ops, modular_ops, posing_ops, retarget_ops, rig_ui_ops)
+        for name in module.OPERATIONS
+    }
 
 
 def request_data(args, held):

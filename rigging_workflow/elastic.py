@@ -128,11 +128,12 @@ def install(rig, *, target_groups=None, settings_control=None):
     _require(rig.mode!='EDIT' and rig.data.pose_position=='POSE','结束编辑模式并使用姿态求值')
     settings = secondary_dynamics.control(rig, settings_control, change_bones=True)
     groups={}
-    if target_groups is None and pose.RIG_KEY in rig:
+    if target_groups is None:
         target_groups = {}
         for key, (_, names) in SPECS.items():
-            present = [name in rig.pose.bones for name in names]
-            _require(all(present) or not any(present), '胸臀模块不完整')
+            present = [name in rig.pose.bones and rig.data.bones[name].use_deform for name in names]
+            if pose.RIG_KEY in rig:
+                _require(all(present) or not any(present), '胸臀模块不完整')
             if all(present):
                 target_groups[key] = names
     for key, targets in secondary_dynamics.targets(rig, target_groups).items():
@@ -454,8 +455,10 @@ def capture(rig,*,start,end,preroll=12,substeps=4,max_samples=10000):
     try:
         for track,_ in tracks:track.mute=True
         _zero(rig,d)
+        pose._update(rig)
         for time in times:
-            integer=math.floor(time);scene.frame_set(integer,subframe=time-integer);evaluated=pose._update(rig)
+            integer=math.floor(time);scene.frame_set(integer,subframe=time-integer)
+            evaluated=rig.evaluated_get(bpy.context.evaluated_depsgraph_get())
             for target in samples:
                 pb=evaluated.pose.bones[target];matrix=evaluated.matrix_world@pb.matrix
                 a=np.asarray(matrix,dtype=float);a[:3,3]*=scale;a[:3,:3]*=scale

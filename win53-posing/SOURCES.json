@@ -18,7 +18,7 @@
       "source": "rigging_workflow/accessory_chains.py"
     },
     "accessory_ui.py": {
-      "sha256": "4d919a98781f7509bb3293fc3249b09c3daaf152d9c89b54867c50b4ebb08379",
+      "sha256": "fbb362477c76c0ef8aa45063c8b7c85b9c0aeefb87f79073563141d4c1ac08b2",
       "source": "rigging_workflow/accessory_ui.py"
     },
     "author_rework.py": {
@@ -70,7 +70,7 @@
       "source": "rigging_workflow/editing.py"
     },
     "elastic.py": {
-      "sha256": "6690fa8786adcc905838d56fb7c043eec5544878d09f3ff53f22873ac01bb523",
+      "sha256": "96ea753689721ac5dc8881a872a3f74f8fb7c597a65ba45feb1f9562fd421381",
       "source": "rigging_workflow/elastic.py"
     },
     "elastic_solver.py": {

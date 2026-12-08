@@ -118,8 +118,12 @@ def _candidate_lib_path() -> Optional[Path]:
         p = native_dir / "bp_kernel_win64.dll"
         return p if p.is_file() else None
     if sys.platform == "linux" and mach in ("x86_64", "amd64"):
-        p = native_dir / "libbp_kernel_linux64.so"
-        return p if p.is_file() else None
+        # build_native.py emits the unprefixed name; retain older lib-prefixed installs.
+        for name in ("bp_kernel_linux64.so", "libbp_kernel_linux64.so"):
+            p = native_dir / name
+            if p.is_file():
+                return p
+        return None
     if sys.platform == "darwin":
         p = native_dir / "libbp_kernel_macos.dylib"
         return p if p.is_file() else None

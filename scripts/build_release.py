@@ -1,6 +1,6 @@
 """Build reviewed runtime, portable skill and source without collecting private data."""
 from pathlib import Path
-import argparse, ast, hashlib, json, re, shutil, zipfile
+import argparse, ast, hashlib, json, re, io, zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '1.0.0-rc.1'
 ADDON_NAME = 'rigging_workflow-1.0.0-rc.1.zip'
@@ -13,6 +13,10 @@ LOCAL_CUDA_OUTPUTS = {
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
+BRIDGE = 'bone_physics/native_bridge.py'
+EMBEDDED = 'exchange-runtime-manifest.json'
+HISTORICAL_BRIDGE = 'packaging/windows-rc1-source/native_bridge.py'
+
 def selected():
     publication = json.loads((ROOT/'PUBLICATION.json').read_text(encoding='utf8'))
     snapshot = publication['runtime_snapshot']
@@ -20,10 +24,14 @@ def selected():
     addon_root = ROOT/'rigging_workflow'
     actual = {p.relative_to(addon_root).as_posix():sha(p.read_bytes())
               for p in addon_root.rglob('*') if p.is_file() and '__pycache__' not in p.parts}
-    if actual != expected:
-        raise ValueError('Runtime differs from the reviewed snapshot')
+    # The checkout contains the Linux fix. The embedded source manifest stays the
+    # immutable Windows baseline; the Linux ZIP receives its own embedded manifest.
+    if actual != {**expected, BRIDGE: publication['linux_xpbd_candidate']['bridge_sha256']}:
+        raise ValueError('Runtime differs from the pinned Linux candidate')
+    if sha((ROOT/HISTORICAL_BRIDGE).read_bytes()) != expected[BRIDGE]:
+        raise ValueError('Historical bridge differs from the reviewed Windows snapshot')
     manifest = json.loads((addon_root/'exchange-runtime-manifest.json').read_text(encoding='utf8'))
-    if manifest['files'] != {n:s for n,s in actual.items() if n != 'exchange-runtime-manifest.json'}:
+    if manifest['files'] != {n:s for n,s in expected.items() if n != 'exchange-runtime-manifest.json'}:
         raise ValueError('Runtime manifest differs from payload')
     path_files = set(snapshot['reviewed_workstation_path_files'])
     allowed = set(json.loads((ROOT/'DISTRIBUTION-FILES.json').read_text(encoding='utf8'))['files'])
@@ -65,6 +73,26 @@ def selected():
         raise ValueError('Distribution inventory missing files: '+', '.join(sorted(allowed-seen)))
     return sorted(result)
 
+def runtime_editions(source, publication):
+    """One checkout; reconstruct and verify two deliberately different member inventories."""
+    prefix = 'rigging_workflow/'
+    src = dict(source)
+    current = {n[len(prefix):]:d for n,d in source if n.startswith(prefix)}
+    baseline = {**current, BRIDGE:src[HISTORICAL_BRIDGE]}
+    approved = publication['runtime_snapshot']['files']
+    if {n:sha(d) for n,d in baseline.items()} != approved:
+        raise ValueError('Reconstructed add-on differs from the reviewed Windows inventory')
+    pin = publication['linux_xpbd_candidate']
+    manifest = json.loads(baseline[EMBEDDED])
+    manifest['files'][BRIDGE] = pin['bridge_sha256']
+    manifest['scope'] = pin['scope']
+    manifest['host']['os'] = 'Linux x86_64'
+    current[EMBEDDED] = (json.dumps(manifest,ensure_ascii=False,sort_keys=True,indent=2)+'\n').encode('utf8')
+    expected = {**approved, BRIDGE:pin['bridge_sha256'], EMBEDDED:pin['manifest_sha256']}
+    if {n:sha(d) for n,d in current.items()} != expected:
+        raise ValueError('Packaged Linux candidate differs from its reviewed inventory')
+    return ([(prefix+n,d) for n,d in baseline.items()], [(prefix+n,d) for n,d in current.items()])
+
 def verify_archive(path,entries):
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
@@ -72,6 +100,25 @@ def verify_archive(path,entries):
             raise ValueError('Archive member set differs: '+str(path))
         if z.testzip() is not None or any(z.read(n) != data for n,data in entries):
             raise ValueError('Archive bytes differ: '+str(path))
+
+def accepted_bytes(path, pin):
+    # The pinned upstream ZIP is v0.40.1 (183 members), NOT the 298-member RC.
+    # Check its own immutable manifest; never substitute the current RC payload.
+    blob = path.read_bytes()
+    if sha(blob) != pin['sha256']:
+        raise ValueError('Accepted ZIP identity differs')
+    prefix = 'rigging_workflow/'
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        raw = z.read(prefix+EMBEDDED)
+        if sha(raw) != pin['manifest_sha256']:
+            raise ValueError('Historical embedded manifest differs')
+        files = {prefix+n:v for n,v in json.loads(raw)['files'].items()}
+        files[prefix+EMBEDDED] = pin['manifest_sha256']
+        if (len(z.namelist()) != pin['member_count'] or len(files) != pin['member_count']
+                or set(z.namelist()) != set(files) or z.testzip() is not None
+                or any(sha(z.read(n)) != h for n,h in files.items())):
+            raise ValueError('Historical add-on payload differs')
+    return blob
 
 def archive(path,entries):
     if path.exists():
@@ -87,25 +134,24 @@ def archive(path,entries):
 
 def main(out,accepted_addon=None):
     source = selected()
+    publication = json.loads((ROOT/'PUBLICATION.json').read_text(encoding='utf8'))
+    historical = publication['historical_accepted_addon']
+    original = accepted_bytes(accepted_addon,historical) if accepted_addon is not None else None
+    addon, linux = runtime_editions(source, publication)
     out.mkdir(parents=True,exist_ok=True)
-    addon = [(n,d) for n,d in source if n.startswith('rigging_workflow/')]
     prefix = 'skills/blender-rigging/'
     skill = [('blender-rigging/'+n[len(prefix):],d) for n,d in source if n.startswith(prefix)]
     skill.append(('blender-rigging/LICENSE',(ROOT/'LICENSE').read_bytes()))
     rows = [archive(out/('blender-rigging-workflow-'+CLI_PREVIEW+'-source.zip'),source),
             archive(out/('blender-rigging-skill-'+CLI_PREVIEW+'.zip'),skill)]
-    if accepted_addon is None:
-        rows.append(archive(out/ADDON_NAME,addon))
-    else:
-        expected = json.loads((ROOT/'PUBLICATION.json').read_text(encoding='utf8'))['runtime_snapshot']['accepted_zip_sha256']
-        if sha(accepted_addon.read_bytes()) != expected:
-            raise ValueError('Accepted ZIP identity differs')
-        verify_archive(accepted_addon,addon)
-        target = out/ADDON_NAME
-        if target.exists():
-            raise FileExistsError(str(target))
-        shutil.copyfile(accepted_addon,target)
-        rows.append({'file':target.name,'bytes':target.stat().st_size,'sha256':sha(target.read_bytes())})
+    rows.append(archive(out/ADDON_NAME,addon))
+    if original is not None:
+        # No v0.40.1 bytes may be relabelled as RC or as the Linux candidate.
+        target = out/'rigging_workflow-0.40.1.zip'
+        with target.open('xb') as f:
+            f.write(original)
+        rows.append({'file':target.name,'bytes':len(original),'sha256':sha(original)})
+    rows.append(archive(out/publication['linux_xpbd_candidate']['addon'],linux))
     (out/'SHA256SUMS').write_text(''.join(r['sha256']+'  '+r['file']+'\n' for r in rows),encoding='utf8')
     print(json.dumps({'version':VERSION,'artifacts':rows},indent=2))
 

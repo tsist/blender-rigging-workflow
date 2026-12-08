@@ -359,5 +359,21 @@
     "build": "02f0899d78e3",
     "delivery": "source preview",
     "cuda_artifacts": "local build"
+  },
+  "linux_xpbd_candidate": {
+    "base_snapshot": "runtime_snapshot",
+    "status": "candidate",
+    "addon": "rigging_workflow-1.0.0-rc.1-linux-xpbd-candidate.zip",
+    "bridge_sha256": "d91e0ec58ec00280c4d5713ad7ee5267df5f68a5aea99fc49441121b5e07b30c",
+    "manifest_sha256": "129260e142e10292f2217fb6385cf7368204eae701b1550caf8308392896d5bf",
+    "scope": "Linux x86_64 XPBD discovery candidate; locally compiled optional kernel, not an accepted release"
+  },
+  "historical_accepted_addon": {
+    "release": "v0.40.1",
+    "tag_commit": "b2426789b58ff438c0daff8c9d4d0f83773c9003",
+    "file": "rigging_workflow-0.40.1.zip",
+    "sha256": "e77e025ad35cee1e600ebe1be1f1e16287ff03820f7feff3c0357357168a4a78",
+    "manifest_sha256": "31e4630e852384c147fe37b6a7738fee7de700c807be8187cec90904163e4b07",
+    "member_count": 183
   }
 }

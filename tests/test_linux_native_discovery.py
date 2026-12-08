@@ -33,7 +33,8 @@ class NativeDiscovery(unittest.TestCase):
         candidates = env['_candidate_lib_path']
         builder = load("build_native", ROOT / "_native" / "build_native.py")
         with tempfile.TemporaryDirectory() as tmp, patch.object(sys, "platform", "linux"), patch.object(platform, "machine", return_value="x86_64"), patch.object(builder.platform, "system", return_value="Linux"), patch.dict(env, __file__=str(Path(tmp) / "native_bridge.py")):
-            native = Path(tmp) / "_native"
+            # Match the bridge's resolved parent even if the runner TEMP uses an alias.
+            native = Path(tmp).resolve(strict=True) / "_native"
             native.mkdir()
             self.assertIsNone(candidates())
             old = native / "libbp_kernel_linux64.so"
@@ -46,7 +47,8 @@ class NativeDiscovery(unittest.TestCase):
     def test_windows_lookup_unchanged(self):
         env = discovery()
         with tempfile.TemporaryDirectory() as tmp, patch.object(sys, "platform", "win32"), patch.object(platform, "machine", return_value="AMD64"), patch.dict(env, __file__=str(Path(tmp) / "native_bridge.py")):
-            native = Path(tmp) / "_native"
+            # Match the bridge's resolved parent even if the runner TEMP uses an alias.
+            native = Path(tmp).resolve(strict=True) / "_native"
             native.mkdir()
             (native / "bp_kernel_linux64.so").touch()
             self.assertIsNone(env["_candidate_lib_path"]())

@@ -26,9 +26,11 @@ opts.resource_root=str(here/'rigging_workflow/resources/mmd/uka')
 opts.vmd=str(vmd)
 opts.addon_path=os.environ['RIGGING_MMD_TOOLS']
 opts.output_root=str(job_root)
+# The parent polls the real worker; allow the configured job timeout on shared hosts.
+wait_seconds=opts.timeout_seconds+10
 assert bpy.ops.c94_workflow.retarget_mmd_import(operation='SUBMIT')=={'FINISHED'}
 task=ui._TASK
-until=time.monotonic()+45
+until=time.monotonic()+wait_seconds
 while time.monotonic()<until:
     state=ui.poll_once()
     if state['state'] in ui.TERMINAL:break
@@ -52,7 +54,7 @@ op=bpy.ops.c94_workflow.retarget_mmd_import
 assert op(operation='SUBMIT')=={'FINISHED'}
 assert op(operation='CANCEL')=={'FINISHED'}
 def wait():
-    until=time.monotonic()+45
+    until=time.monotonic()+wait_seconds
     while time.monotonic()<until:
         s=ui.poll_once()['state']
         if s in ui.TERMINAL:return s
@@ -62,7 +64,7 @@ assert not (Path(ui._TASK['directory'])/'result.json').exists()
 assert op(operation='RELEASE')=={'FINISHED'}
 assert op(operation='SUBMIT')=={'FINISHED'}
 d=Path(ui._TASK['directory'])
-until=time.monotonic()+15
+until=time.monotonic()+wait_seconds
 while not (d/'output-import-progress.json').exists() and time.monotonic()<until:
     assert ui.poll_once()['state']=='running'
     time.sleep(.02)

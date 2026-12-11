@@ -7,7 +7,7 @@ from zipfile import ZipFile
 from build_release import ADDON_NAME, ROOT, archive, sha
 
 
-OVERLAY = ROOT / 'linux-mmd' / 'overlay'
+OVERLAY = ROOT / 'candidates' / 'linux-mmd' / 'overlay'
 MEMBERS = (
     'linux_file_guard.py',
     'linux_file_guard_failure.py',

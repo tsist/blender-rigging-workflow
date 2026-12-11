@@ -1,5 +1,7 @@
 # 公开分发、原始快照与复现
 
+下方原始记录对应 v0.40.1。当前 RC 与 Linux 候选的构建和验收身份见文末；请勿将两代归档混用。
+
 当前发布版与插件内部版本均为 **0.40.1**。该版本基于 0.40.0-r3，仅更新包版本、工作台版本显示和既有受限驱动策略的 Blender 5.3.0 兼容。项目作者代码以 GPL-3.0-or-later 发布。
 
 ## v003 公开源码
@@ -22,10 +24,16 @@ pycpd为MIT，原许可证随文件保留。MMD Tools／OpenCC／Blender／blend
 
 ## 复现打包
 
-在干净checkout中运行 `python -B scripts/build_release.py`，可生成源码、技能和与原包成员逐字节一致的插件ZIP及SHA256SUMS。压缩容器时间等元数据不同，重建ZIP本身的SHA可能不同，不能冒充原已验压缩包SHA。
+在干净 checkout 中运行 `python -B scripts/build_release.py`，可生成源码、技能、Windows RC 源码重建包及独立命名的 Linux 候选与 SHA256SUMS。Windows RC 源码包逐件核验 298 个成员，不把旧元数据中的计数或旧归档 SHA 当成它的发行证明。
 
-维护者发布时使用 `--accepted-addon <已验 ZIP 绝对路径>` 核对发行 ZIP SHA、唯一成员集合和所有 183 个文件。当前 ZIP 的 SHA 记录于 PUBLICATION.json。打包输出使用新的空目录。
+可选 `--accepted-addon <原始 ZIP>` 只接受上游 v0.40.1 的精确归档：核对该旧包的 SHA、内嵌清单及全部 183 个成员后，**以原发行名额外复制**。原始 ZIP 不在源码树里；命令不自动下载。它不会代替或被重命名为 RC。输出使用新的空目录。
 
-源码CI只做解析、固定清单、禁止内容和归档完整性检查。它不启动Blender，不代替本机GUI／角色验收。`scripts/smoke_blender.py`与`scripts/smoke_addon_archive.py`可在独立factory-startup Blender执行有限注册检查；禁止打开用户当前工程或把注册成功称作制作质量通过。
+源码 CI 核对固定清单、禁止内容、归档完整性与下述文件名测试。它不启动Blender，不代替本机GUI／角色验收。`scripts/smoke_blender.py`与`scripts/smoke_addon_archive.py`可在独立factory-startup Blender执行有限注册检查；禁止打开用户当前工程或把注册成功称作制作质量通过。
 
 本次更新沿用公开预发布流程。未替换用户日常安装，不包含新的收费调用、资产上传或服务自动配置。
+
+## Linux XPBD 候选与 Windows 验收快照
+
+普通构建额外生成单独命名的 `-linux-xpbd-candidate.zip`，其中仅原生库发现逻辑和内嵌清单与 Windows 基线不同。Linux 使用者安装此包；可选原生库须在本机另行编译，源码包不包含二进制。裸源码的内嵌清单保存 Windows 历史记录，不能作为 Linux 包的清单。
+
+Windows RC 源码依 `PUBLICATION.json.runtime_snapshot.files`（298 项）逐件核验；该节遗留摘要、计数字段保留历史原貌，不用来标认新归档。`historical_accepted_addon` 明确指向原始 v0.40.1 标签、183 件成员及其摘要。`linux_xpbd_candidate` 单独固定 Linux 桥接文件和候选清单摘要。源码 CI 明确运行两个文件名回归测试，不启动 Blender、不认证 Windows 主机或角色物理质量。

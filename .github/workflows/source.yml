@@ -16,4 +16,5 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -B tests/test_linux_native_discovery.py -v NativeDiscovery.test_linux_builder_output_and_legacy_binary NativeDiscovery.test_windows_lookup_unchanged
       - run: python -B scripts/build_release.py
+      - run: python -B scripts/build_linux_mmd.py
       - run: python -B scripts/build_win53_posing.py --output dist/rigging_workflow-win53-posing.zip

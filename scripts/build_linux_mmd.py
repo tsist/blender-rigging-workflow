@@ -11,6 +11,7 @@ OVERLAY = ROOT / 'candidates' / 'linux-mmd' / 'overlay'
 MEMBERS = (
     'linux_file_guard.py',
     'linux_file_guard_failure.py',
+    'retarget_mmd_camera_ui.py',
     'retarget_mmd_import_ui.py',
 )
 MANIFEST = 'exchange-runtime-manifest.json'
@@ -33,7 +34,7 @@ def build(base_addon, output):
     files['THIRD_PARTY_NOTICES.md'] = files['THIRD_PARTY_NOTICES.md'].rstrip() + b'\n\n' + notice
     manifest = json.loads(files[MANIFEST])
     manifest['host']['os'] = 'Linux x86_64'
-    manifest['scope'] = 'Linux MMD import candidate on Blender 5.3.0'
+    manifest['scope'] = 'Linux MMD motion and camera import candidate on Blender 5.3.0'
     manifest['files'] = {name: sha(data) for name, data in files.items() if name != MANIFEST}
     files[MANIFEST] = (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode('utf-8')
     output.parent.mkdir(parents=True, exist_ok=True)

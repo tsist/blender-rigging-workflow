@@ -9,7 +9,6 @@ from build_release import ADDON_NAME, ROOT, archive, sha
 
 OVERLAY = ROOT / 'linux-mmd' / 'overlay'
 MEMBERS = (
-    'LINUX-MMD-NOTICES.md',
     'linux_file_guard.py',
     'linux_file_guard_failure.py',
     'retarget_mmd_import_ui.py',
@@ -30,6 +29,8 @@ def build(base_addon, output):
         raise ValueError('Base archive bytes differ from the Windows RC snapshot')
     for name in MEMBERS:
         files[name] = (OVERLAY / name).read_bytes()
+    notice = (OVERLAY / 'LINUX-MMD-NOTICES.md').read_bytes()
+    files['THIRD_PARTY_NOTICES.md'] = files['THIRD_PARTY_NOTICES.md'].rstrip() + b'\n\n' + notice
     manifest = json.loads(files[MANIFEST])
     manifest['host']['os'] = 'Linux x86_64'
     manifest['scope'] = 'Linux MMD import candidate on Blender 5.3.0'

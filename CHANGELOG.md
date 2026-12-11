@@ -1,3 +1,9 @@
+# Unreleased
+
+- Optimize real-time XPBD bone physics with optional native C99 kernel (`bone_physics/_native/bp_kernel.c` + cross-platform `build_native.py`) and transparent vectorized NumPy fallback, self-verifying dual-buffer fast pose writeback, single-pass warm RAM cache replay with dynamic snapshot resume, `view_layer.depsgraph` pre-frame drag-during-playback fix, partial-group paused drag recoil, opt-in Preview Guard with `R·绑定 → 控制` quick toggle bar, and read-only `bone-physics-benchmark` CLI.
+- Add the v003 background CLI source and the Windows Blender 5.3.0 companion skill guidance.
+- Document selected-bone weight preservation and provide a build path for the optional CUDA kernel.
+
 # Changelog
 
 ## 0.40.1 — 2026-11-19

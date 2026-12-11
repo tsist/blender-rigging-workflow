@@ -98,6 +98,20 @@ class C94AUX_Options(bpy.types.PropertyGroup):
     reference_label:StringProperty(name='参考副本名称',default='附属完整参考')
     target_rig:StringProperty(name='生成角色')
     chain_id:EnumProperty(name='目标链',items=_chain_items)
+    physics_preset:EnumProperty(
+        name='绑定后自动挂载物理预设',
+        items=(
+            ('AUTO', '按链用途自动选预设', '发束→长直发，裙摆→百褶短裙，附属→尾巴/挂饰'),
+            ('NONE', '不自动挂载', '仅创建附属链蒙皮'),
+            ('hair_bangs', '轻盈刘海 / 前发', ''),
+            ('hair_long', '长直发 / 后发成片', ''),
+            ('hair_ponytail', '高马尾 / 双马尾', ''),
+            ('skirt_pleated', '百褶短裙 / 环形裙摆', ''),
+            ('cape_cloak', '长披风 / 外套下摆', ''),
+            ('accessory_tail', '尾巴 / 挂饰 / 兽耳', ''),
+        ),
+        default='AUTO',
+    )
     bind_method:EnumProperty(name='权重方式',items=[('CENTERLINE','中心线分段','只对已指定链建立片束参数权重'),('RIGID','刚性段','全部指定点跟随一段')])
     rigid_segment:IntProperty(name='刚性段',default=0,min=0)
     max_distance:FloatProperty(name='中心线覆盖距离（米）',default=.1,min=.000001)
@@ -261,6 +275,22 @@ class C94AUX_OT_Bind(bpy.types.Operator):
             for row in rows:_check_binding_source(context.scene,row)
             bindings=[{'object':row['object'],'parts':row['parts']} for row in rows]
             result=accessory_chains.bind_copies(context.scene,rig,record,bindings,getattr(context.scene,generation_ui.OPTIONS).label+'_附属')
+            if o.physics_preset!='NONE':
+                from .bone_physics import rig_bridge as bp_bridge, schema as bp_schema, topology as bp_topo
+                kind_map={'hair':'hair_long','skirt':'skirt_pleated','generic':'accessory_tail'}
+                by_group={}
+                for ch in record.get('chains',[]):
+                    gname=ch.get('group') or '附属物理'
+                    ctrl=ch.get('names',{}).get('control',[])
+                    if ctrl:
+                        by_group.setdefault((gname,ch.get('kind','generic')),[]).extend(ctrl)
+                for (gname,kind),bnames in by_group.items():
+                    pid=kind_map.get(kind,'accessory_tail') if o.physics_preset=='AUTO' else o.physics_preset
+                    bp_bridge.setup_group_from_preset(rig,gname,pid,bnames,auto_links=True)
+                st=bp_schema.read_state(rig)
+                if not st.get('colliders'):
+                    st['colliders']=bp_topo.auto_fit_colliders(rig,scene=context.scene,prefer_existing_shells=True)
+                    bp_schema.write_state(rig,st)
         except Exception as exc:self.report({'ERROR'},str(exc));traceback.print_exc();return {'CANCELLED'}
         self.report({'INFO'},'已创建%d件附属蒙皮副本，原网格保留'%len(result['objects']))
         return {'FINISHED'}
@@ -311,6 +341,7 @@ class C94AUX_PT_Chains(bpy.types.Panel):
             rows=_read(context.scene,BINDINGS,[])
             box.label(text='本次%d件网格，%d个明确点域'%(len(rows),sum(len(r['parts']) for r in rows)))
         except (ValueError,TypeError,KeyError):box.label(text='点域方案损坏',icon='ERROR')
+        box.prop(o,'physics_preset')
         box.operator('c94_workflow.bind_accessory_copies')
 
 

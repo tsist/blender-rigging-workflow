@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import bpy,sys,time,os,shutil,struct,tempfile
 from pathlib import Path
-here=Path(__file__).resolve().parents[1]
+here=Path(os.environ['RIGGING_ADDON_ROOT']).resolve(strict=True)
 sys.path.insert(0,str(here))
 job_root=Path(tempfile.mkdtemp(dir=os.environ['RIGGING_TEST_ROOT']))
 vmd=job_root/'synthetic.vmd'

@@ -8,3 +8,6 @@ runtime/
 *.npz
 *.log
 .env
+*.dll
+*.so
+*.dylib

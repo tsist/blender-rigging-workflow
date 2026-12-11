@@ -72,7 +72,7 @@ def wait(ui, opts, expected):
 
 
 def smoke():
-    here = Path(__file__).resolve().parents[1]
+    here = Path(os.environ['RIGGING_ADDON_ROOT']).resolve(strict=True)
     sys.path.insert(0, str(here))
     import rigging_workflow
     from rigging_workflow import retarget_mmd_camera_ui as ui

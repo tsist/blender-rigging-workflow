@@ -1,0 +1,670 @@
+{
+  "schema": "rigging.rigui-template.v1",
+  "id": "mu_female_base_rigui",
+  "label": "MU标准体型女性素模 · 骨架控制界面",
+  "description": "适用于 MU 标准体型女性素模（含四肢 IK/FK、面部、身体微调、胸臀软组织物理与头发物理开关）的零脚本通用 RigUI 模板。",
+  "body_type": "MU标准体型女性素模",
+  "source_rig": "千早爱音-素体骨架",
+  "show_selected_bone_props": true,
+  "show_quick_pose_actions": true,
+  "collections_grid": [
+    {
+      "id": "cr_212bb8c9",
+      "row": 0,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_d2ea076a",
+          "collection": "FK控制",
+          "label": "FK",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": true,
+          "visible": true
+        },
+        {
+          "id": "ci_ca91a1a4",
+          "collection": "IK控制",
+          "label": "IK",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_f2d4fe58",
+      "row": 1,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_754d70e5",
+          "collection": "四肢",
+          "label": "四肢",
+          "scale_x": 1.83,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_3cf090bb",
+      "row": 2,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_467f1e44",
+          "collection": "面部",
+          "label": "面部",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        },
+        {
+          "id": "ci_696a39f6",
+          "collection": "面部-主控",
+          "label": "面部-主控",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        },
+        {
+          "id": "ci_2c889181",
+          "collection": "面部-次要",
+          "label": "面部-次要",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_aa08078f",
+      "row": 3,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_3abd8e3d",
+          "collection": "表情面板",
+          "label": "表情面板",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_dc06d81b",
+      "row": 4,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_d39a226d",
+          "collection": "躯干控制",
+          "label": "躯干控制",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": true,
+          "visible": true
+        },
+        {
+          "id": "ci_03de8604",
+          "collection": "拉伸骨骼",
+          "label": "拉伸骨骼",
+          "scale_x": 0.8,
+          "picker": true,
+          "separator_after": true,
+          "visible": true
+        },
+        {
+          "id": "ci_bebf54ef",
+          "collection": "矫正控制",
+          "label": "矫正控制",
+          "scale_x": 0.6,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_b6e5f119",
+      "row": 5,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_4421a9df",
+          "collection": "头发",
+          "label": "头发",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_3a1622c4",
+      "row": 6,
+      "separator_after": true,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_e388f94f",
+          "collection": "根骨骼",
+          "label": "根骨骼",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_665117ef",
+      "row": 7,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_885fb4cd",
+          "collection": "形变机制",
+          "label": "形变机制",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": true,
+          "visible": true
+        },
+        {
+          "id": "ci_aa61cbb9",
+          "collection": "FK机制",
+          "label": "FK机制",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": true,
+          "visible": true
+        },
+        {
+          "id": "ci_8437e89e",
+          "collection": "IK机制",
+          "label": "IK机制",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_8dad8b48",
+      "row": 8,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_164346bf",
+          "collection": "接续骨骼",
+          "label": "接续骨骼",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": true,
+          "visible": true
+        },
+        {
+          "id": "ci_b88492cd",
+          "collection": "物理骨骼",
+          "label": "物理骨骼",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "cr_d6da1ab9",
+      "row": 9,
+      "separator_after": false,
+      "visible": true,
+      "items": [
+        {
+          "id": "ci_34e4e8c0",
+          "collection": "躯干形变",
+          "label": "躯干形变",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        },
+        {
+          "id": "ci_a1b86343",
+          "collection": "头发形变",
+          "label": "头发形变",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        },
+        {
+          "id": "ci_05036f3d",
+          "collection": "面部形变",
+          "label": "面部形变",
+          "scale_x": 1.0,
+          "picker": true,
+          "separator_after": false,
+          "visible": true
+        }
+      ]
+    }
+  ],
+  "property_groups": [
+    {
+      "id": "pg_3da77d0b",
+      "name": "右臂",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_8cdb6956",
+          "label": "右臂FK-IK",
+          "bone": "骨架设置",
+          "property": "右臂FK-IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_5e815272",
+          "label": "右臂跟随",
+          "bone": "骨架设置",
+          "property": "右臂跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_a7d79e57",
+      "name": "左臂",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_098a8c36",
+          "label": "左臂FK-IK",
+          "bone": "骨架设置",
+          "property": "左臂FK-IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_93b0240c",
+          "label": "左臂跟随",
+          "bone": "骨架设置",
+          "property": "左臂跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_71e66a4d",
+      "name": "右腿",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_36456fa2",
+          "label": "右腿FK-IK",
+          "bone": "骨架设置",
+          "property": "右腿FK-IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_72aaa58f",
+          "label": "右腿跟随",
+          "bone": "骨架设置",
+          "property": "右腿跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_1f6e29f6",
+          "label": "右脚脚趾连接",
+          "bone": "骨架设置",
+          "property": "右脚脚趾连接",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_72acff52",
+      "name": "左腿",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_081c4a0c",
+          "label": "左腿FK-IK",
+          "bone": "骨架设置",
+          "property": "左腿FK-IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_4b82865c",
+          "label": "左腿跟随",
+          "bone": "骨架设置",
+          "property": "左腿跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_470aa8f6",
+          "label": "左脚脚趾连接",
+          "bone": "骨架设置",
+          "property": "左脚脚趾连接",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_ab747fab",
+      "name": "躯干",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_29ed8a3e",
+          "label": "肩膀IK跟随",
+          "bone": "骨架设置",
+          "property": "肩膀IK跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_5d5795fe",
+          "label": "臀部跟随",
+          "bone": "骨架设置",
+          "property": "臀部跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_41f40432",
+          "label": "躯干拉伸",
+          "bone": "骨架设置",
+          "property": "躯干拉伸",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_ec0f658a",
+          "label": "胸部弹性启用",
+          "bone": "骨架设置",
+          "property": "胸部弹性启用",
+          "slider": false,
+          "toggle": true,
+          "visible": true
+        },
+        {
+          "id": "pe_8d9a3cea",
+          "label": "胸部弹性混合",
+          "bone": "骨架设置",
+          "property": "胸部弹性混合",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_653eb886",
+          "label": "臀部弹性启用",
+          "bone": "骨架设置",
+          "property": "臀部弹性启用",
+          "slider": false,
+          "toggle": true,
+          "visible": true
+        },
+        {
+          "id": "pe_26cf5bc0",
+          "label": "臀部弹性混合",
+          "bone": "骨架设置",
+          "property": "臀部弹性混合",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_8e41edd7",
+      "name": "面部",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_ac699097",
+          "label": "左眼睑跟随",
+          "bone": "眼部.L",
+          "property": "左眼睑跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_9b5d13e8",
+          "label": "右眼睑跟随",
+          "bone": "眼部.R",
+          "property": "右眼睑跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_22f27395",
+          "label": "嘴部张合",
+          "bone": "下巴控制器",
+          "property": "嘴部张合",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_497289c4",
+          "label": "眼部父级切换",
+          "bone": "眼部控制器",
+          "property": "眼部父级切换",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_39d8860a",
+          "label": "脸部控制形态键-骨骼",
+          "bone": "骨架设置",
+          "property": "脸部控制形态键-骨骼",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_f9e1c46c",
+      "name": "头部",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_81ba1b54",
+          "label": "头发FK-IK",
+          "bone": "骨架设置",
+          "property": "头发FK-IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_fff3d1f0",
+          "label": "颈椎头部跟随",
+          "bone": "骨架设置",
+          "property": "颈椎头部跟随",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_e00fad5f",
+          "label": "前发物理",
+          "bone": "骨架设置",
+          "property": "前发物理",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_8568a013",
+          "label": "后发物理",
+          "bone": "骨架设置",
+          "property": "后发物理",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_df644b4e",
+      "name": "右手",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_3cd2ab12",
+          "label": "大拇指IK",
+          "bone": "大拇指IK.R",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_8c94d238",
+          "label": "食指IK",
+          "bone": "食指IK.R",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_1d4cf16b",
+          "label": "中指IK",
+          "bone": "中指IK.R",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_3922f407",
+          "label": "无名指IK",
+          "bone": "无名指IK.R",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_51fc30d9",
+          "label": "小拇指IK",
+          "bone": "小拇指IK.R",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "pg_55f305b1",
+      "name": "左手",
+      "default_closed": false,
+      "visible": true,
+      "entries": [
+        {
+          "id": "pe_a2d46515",
+          "label": "大拇指IK",
+          "bone": "大拇指IK.L",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_c42abbdd",
+          "label": "食指IK",
+          "bone": "食指IK.L",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_80104afd",
+          "label": "中指IK",
+          "bone": "中指IK.L",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_2d9655a6",
+          "label": "无名指IK",
+          "bone": "无名指IK.L",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        },
+        {
+          "id": "pe_e71604fb",
+          "label": "小拇指IK",
+          "bone": "小拇指IK.L",
+          "property": "手指IK",
+          "slider": true,
+          "toggle": false,
+          "visible": true
+        }
+      ]
+    }
+  ]
+}

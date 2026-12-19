@@ -45,3 +45,22 @@ Linux Blender 5.3 的可选 MMD 相机面板使用专用后台进程。选带相
 现场验收沿用上述三个环境变量：`blender --factory-startup --background --disable-autoexec --python-exit-code 1 --python scripts/smoke_linux_mmd_camera.py`。脚本生成合成相机 VMD，并检查 Append 后另起进程载入 .blend 的结果；无需原工程素材。
 
 以上 Linux 入口需安装当前 Linux MMD 候选包。
+
+<a id="linux-native-fk-pose"></a>
+
+## Linux 已有原生 FK 绑定的摆姿副本
+
+使用源码发行包自带的单动作命令，运行 Linux x86_64 Blender 5.3.0（构建 `02f0899d78e3`，可执行文件 SHA-256 固定）。输入是你信任的已保存本地 `.blend`、一个已经用指定骨架蒙皮的网格、一个使用 Euler 的原生骨骼和它的 XYZ 弧度。工程及 Blender 可执行文件必须使用支持租约和 inotify 的合格本地路径；不要传链接库或未打包依赖。无需安装插件、脚本自动执行或改全局配置。
+
+```sh
+python3 -B scripts/linux_native_pose.py \
+  --blender /absolute/path/to/blender \
+  --source /absolute/path/to/source.blend --source-sha256 SOURCE_SHA256 \
+  --run-dir /absolute/existing/parent/new-rig-job \
+  --scene Scene --view-layer ViewLayer --rig 'Source Rig' --mesh 'Bound Mesh' \
+  --bone forearm.L --label 'FK rehearsal' --rotation 0.45 0 0
+```
+
+命令调用本插件的 `native_maintenance.clone → set_control → record_controls`，只在独立骨架和网格上修改映射控制，使用当前帧创建原生 Action 和 Slot。新的 Blender 进程重开暂存候选、重算网格并核对动作、变形、原始权重和对象归属，之后才在新目录发布 `candidate.blend`。`result.json` 记录动作、插槽、姿态、内容摘要与冷开结果。拒绝锁住的分量、未造成变形的操作、源摘要不符、仍有写入者的源及已存在的作业目录；失败查看 `build.log` 或 `cold.log`。这些进程不是操作系统沙箱，只使用可信本地工程和完整可信 Blender 发行版。
+
+现场复验：`python3 -B scripts/smoke_linux_native_pose.py --blender /absolute/path/to/blender`。合成双骨骼夹具覆盖正向保存重开和拒绝用例。此路径仅适用于已绑定骨骼的单帧 FK 摆姿；v003 候选蒙皮写入、C94 生成、重定向、IK 和 GUI 不在这次验证范围。

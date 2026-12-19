@@ -7,7 +7,7 @@ metadata:
 
 # 角色、生物与可动资产绑定
 
-本技能归属 [绑定部门](https://github.com/tsist/blender-ai-workflow/blob/main/skills/blender-work-methodology/references/departments/rigging.md)，负责把定稿模型做成动画师顺手好调的运动与变形系统。交出的成果包括可编辑绑定工程、控制器清单、复位姿态方法与动作范围验证。动手前先用 `blenderctl.ps1 discover --product rigging` 查询当前宿主支持的发行版与动作入口，按返回的参数和工作副本流程推进。
+本技能归属 [绑定部门](https://github.com/tsist/blender-ai-workflow/blob/main/skills/blender-work-methodology/references/departments/rigging.md)，负责把定稿模型做成动画师顺手好调的运动与变形系统。交出的成果包括可编辑绑定工程、控制器清单、复位姿态方法与动作范围验证。Windows 动手前先用 `blenderctl.ps1 discover --product rigging` 查询当前宿主支持的发行版与动作入口，按返回的参数和工作副本流程推进。
 
 ```powershell
 $ctl = './blenderctl.ps1'
@@ -18,6 +18,10 @@ $ctl = './blenderctl.ps1'
 # 查看当前推荐候选或固定版的具体动作
 & $ctl discover --product rigging --edition <发行版> --actions
 ```
+
+## Linux 后台：已有原生 FK 绑定的摆姿副本
+
+已保存、完整自包含的本地 FK 绑定，在 Linux x86_64 可使用仓库 `scripts/linux_native_pose.py`。明确填写 Scene、View Layer、骨架、一个已蒙皮网格、一个使用 Euler 的骨名和 XYZ 弧度，另指定绝对源文件、SHA-256 和新作业目录。入口使用同一插件的原生维护模块：克隆独立骨架和网格、设置映射控制、在当前帧记录可编辑 Action；两次独立 Blender 进程核对已保存动作与网格变形。按 [Linux 用法与复验](https://github.com/tsist/blender-rigging-workflow/blob/main/docs/SETUP.md#linux-native-fk-pose) 取结果。蒙皮求解、体素修权、重定向和 C94 继续走各自已验入口。
 
 ## 第一步：摸清运动职责，按双路线分流（严禁绕开自研插件）
 
